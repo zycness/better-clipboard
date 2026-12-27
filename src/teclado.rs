@@ -1,6 +1,8 @@
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::mpsc;
+use std::thread;
 
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{E_FAIL, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
@@ -8,26 +10,43 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, PostMessageW, SetWindowsHookExW,
-    WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
+    CallNextHookEx, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, MSG, PostMessageW,
+    SetWindowsHookExW, WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
 };
-use windows::core::Result;
+use windows::core::{Error, Result};
 
 use crate::constantes::ATAJO_PEDIDO;
 
 const MARCA_PROPIA: usize = 0x4243_4C50;
 const TECLA_SIN_USO: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+const VENCIMIENTO_DE_REPETICION_MS: u32 = 1500;
 
 static VENTANA: AtomicIsize = AtomicIsize::new(0);
 static V_TRAGADA: AtomicBool = AtomicBool::new(false);
+static ULTIMA_BAJADA: AtomicU32 = AtomicU32::new(0);
 
-pub fn instalar_gancho(ventana: HWND) -> Result<HHOOK> {
-    VENTANA.store(ventana.0 as isize, Ordering::Relaxed);
+fn atender_gancho(aviso: mpsc::Sender<Result<()>>) {
     // SAFETY: `gancho` es una función estática con la firma de HOOKPROC y el módulo es el del propio proceso.
-    unsafe {
-        let modulo = HINSTANCE(GetModuleHandleW(None)?.0);
-        SetWindowsHookExW(WH_KEYBOARD_LL, Some(gancho), Some(modulo), 0)
+    let instalado = unsafe {
+        GetModuleHandleW(None).and_then(|modulo| {
+            SetWindowsHookExW(WH_KEYBOARD_LL, Some(gancho), Some(HINSTANCE(modulo.0)), 0)
+        })
+    };
+    let fallo = instalado.is_err();
+    let _ = aviso.send(instalado.map(|_| ()));
+    if fallo {
+        return;
     }
+    let mut mensaje = MSG::default();
+    // SAFETY: `mensaje` es una variable local que vive durante todo el bucle.
+    while unsafe { GetMessageW(&mut mensaje, None, 0, 0) }.0 > 0 {}
+}
+
+pub fn instalar_gancho(ventana: HWND) -> Result<()> {
+    VENTANA.store(ventana.0 as isize, Ordering::Relaxed);
+    let (aviso, espera) = mpsc::channel();
+    thread::spawn(move || atender_gancho(aviso));
+    espera.recv().map_err(|_| Error::from(E_FAIL))?
 }
 
 fn apretada(tecla: VIRTUAL_KEY) -> bool {
@@ -88,12 +107,18 @@ fn hay_que_tragar(tecla: &KBDLLHOOKSTRUCT, baja: bool) -> bool {
     if !baja {
         return V_TRAGADA.swap(false, Ordering::Relaxed);
     }
-    if !solo_win_apretada() {
-        return false;
-    }
-    if !V_TRAGADA.swap(true, Ordering::Relaxed) {
+    let desde_la_ultima = tecla.time.wrapping_sub(ULTIMA_BAJADA.load(Ordering::Relaxed));
+    let repeticion =
+        V_TRAGADA.load(Ordering::Relaxed) && desde_la_ultima < VENCIMIENTO_DE_REPETICION_MS;
+    if !repeticion {
+        let pedido = solo_win_apretada();
+        V_TRAGADA.store(pedido, Ordering::Relaxed);
+        if !pedido {
+            return false;
+        }
         pedir_atajo();
     }
+    ULTIMA_BAJADA.store(tecla.time, Ordering::Relaxed);
     true
 }
 
