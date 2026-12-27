@@ -57,7 +57,8 @@ const PODAR: &str = "
         WHERE puesto > ?1 OR acumulado > ?2
     )
 ";
-const RECIENTE: &str = "SELECT id, resumen FROM items ORDER BY usado DESC LIMIT 1 OFFSET ?1";
+const RECIENTES: &str = "SELECT id, resumen FROM items ORDER BY usado DESC LIMIT ?1";
+const RESUMEN_DEL_ITEM: &str = "SELECT resumen FROM items WHERE id = ?1";
 const FORMATOS_DEL_ITEM: &str =
     "SELECT nombre, datos, comprimido FROM formatos WHERE item = ?1 ORDER BY orden";
 
@@ -66,7 +67,6 @@ pub struct Historial {
 }
 
 pub struct Item {
-    pub id: i64,
     pub resumen: String,
     pub formatos: Vec<Formato>,
 }
@@ -136,12 +136,17 @@ impl Historial {
         Ok(existente.is_none())
     }
 
-    pub fn reciente(&self, salteados: i64) -> Result<Option<Item>> {
-        let encontrado: Option<(i64, String)> = self
-            .conexion
-            .query_row(RECIENTE, [salteados], |fila| Ok((fila.get(0)?, fila.get(1)?)))
-            .optional()?;
-        let Some((id, resumen)) = encontrado else {
+    pub fn recientes(&self, limite: i64) -> Result<Vec<(i64, String)>> {
+        let mut consulta = self.conexion.prepare(RECIENTES)?;
+        consulta
+            .query_map([limite], |fila| Ok((fila.get(0)?, fila.get(1)?)))?
+            .collect()
+    }
+
+    pub fn item(&self, id: i64) -> Result<Option<Item>> {
+        let encontrado: Option<String> =
+            self.conexion.query_row(RESUMEN_DEL_ITEM, [id], |fila| fila.get(0)).optional()?;
+        let Some(resumen) = encontrado else {
             return Ok(None);
         };
         let mut consulta = self.conexion.prepare(FORMATOS_DEL_ITEM)?;
@@ -151,7 +156,7 @@ impl Historial {
                 Ok(Formato { nombre: fila.get(0)?, datos })
             })?
             .collect::<Result<Vec<_>>>()?;
-        Ok(Some(Item { id, resumen, formatos }))
+        Ok(Some(Item { resumen, formatos }))
     }
 
     pub fn tocar(&self, id: i64) -> Result<()> {
