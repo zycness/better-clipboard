@@ -1,0 +1,36 @@
+{
+  "name": "better-clipboard",
+  "themes": [
+    {
+      "name": "better-clipboard oscuro",
+      "mode": "dark",
+      "colors": {
+        "background": "#171717",
+        "border": "#2E2E2E",
+        "popover.background": "#262626",
+        "accent.background": "#383838",
+        "secondary.active.background": "#404040",
+        "list.background": "#171717",
+        "list.hover.background": "#262626",
+        "list.active.background": "#3B82F633",
+        "list.active.border": "#3B82F6",
+        "danger.foreground": "#0A0A0A",
+        "skeleton.background": "#262626",
+        "overlay": "#0A0A0A99"
+      }
+    },
+    {
+      "name": "better-clipboard claro",
+      "mode": "light",
+      "colors": {
+        "muted.foreground": "#525252",
+        "secondary.active.background": "#E5E5E5",
+        "list.active.background": "#2563EB33",
+        "list.active.border": "#2563EB",
+        "list.highlight.foreground": "#1D4ED8",
+        "danger.background": "#DC2626",
+        "overlay": "#0A0A0A33"
+      }
+    }
+  ]
+}
