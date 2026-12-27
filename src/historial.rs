@@ -1,12 +1,18 @@
+use std::borrow::Cow;
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension, Result, params};
+use rusqlite::types::Type;
+use rusqlite::{Connection, Error, OptionalExtension, Result, params};
 use sha2::{Digest, Sha256};
 
+use crate::constantes::{FORMATO_DIB, FORMATO_DIBV5};
 use crate::portapapeles::Formato;
 
 const TOPE_DE_ITEMS: i64 = 1000;
 const TOPE_DE_BYTES: i64 = 512 * 1024 * 1024;
+const NIVEL_DE_COMPRESION: i32 = 3;
+const VERSION_DEL_ESQUEMA: i64 = 1;
+const COLUMNA_DE_DATOS: usize = 1;
 
 const ESQUEMA: &str = "
     PRAGMA journal_mode = WAL;
@@ -33,8 +39,12 @@ const INSERTAR_ITEM: &str = "
     INSERT INTO items (huella, usado, bytes, resumen)
     VALUES (?1, (SELECT COALESCE(MAX(usado), 0) + 1 FROM items), ?2, ?3)
 ";
+const AGREGAR_COMPRESION: &str = "
+    ALTER TABLE formatos ADD COLUMN comprimido INTEGER NOT NULL DEFAULT 0;
+    PRAGMA user_version = 1;
+";
 const INSERTAR_FORMATO: &str =
-    "INSERT INTO formatos (item, orden, nombre, datos) VALUES (?1, ?2, ?3, ?4)";
+    "INSERT INTO formatos (item, orden, nombre, datos, comprimido) VALUES (?1, ?2, ?3, ?4, ?5)";
 const PODAR: &str = "
     DELETE FROM items WHERE id IN (
         SELECT id FROM (
@@ -48,7 +58,8 @@ const PODAR: &str = "
     )
 ";
 const RECIENTE: &str = "SELECT id, resumen FROM items ORDER BY usado DESC LIMIT 1 OFFSET ?1";
-const FORMATOS_DEL_ITEM: &str = "SELECT nombre, datos FROM formatos WHERE item = ?1 ORDER BY orden";
+const FORMATOS_DEL_ITEM: &str =
+    "SELECT nombre, datos, comprimido FROM formatos WHERE item = ?1 ORDER BY orden";
 
 pub struct Historial {
     conexion: Connection,
@@ -71,10 +82,32 @@ fn huella(formatos: &[Formato]) -> Vec<u8> {
     hash.finalize().to_vec()
 }
 
+fn empacar(formato: &Formato) -> Result<(Cow<'_, [u8]>, bool)> {
+    if formato.nombre != FORMATO_DIB && formato.nombre != FORMATO_DIBV5 {
+        return Ok((Cow::Borrowed(&formato.datos), false));
+    }
+    let comprimido = zstd::bulk::compress(&formato.datos, NIVEL_DE_COMPRESION)
+        .map_err(|error| Error::ToSqlConversionFailure(Box::new(error)))?;
+    Ok((Cow::Owned(comprimido), true))
+}
+
+fn desempacar(datos: Vec<u8>, comprimido: bool) -> Result<Vec<u8>> {
+    if !comprimido {
+        return Ok(datos);
+    }
+    zstd::stream::decode_all(datos.as_slice()).map_err(|error| {
+        Error::FromSqlConversionFailure(COLUMNA_DE_DATOS, Type::Blob, Box::new(error))
+    })
+}
+
 impl Historial {
     pub fn abrir(ruta: &Path) -> Result<Self> {
         let conexion = Connection::open(ruta)?;
         conexion.execute_batch(ESQUEMA)?;
+        let version: i64 = conexion.query_row("PRAGMA user_version", [], |fila| fila.get(0))?;
+        if version < VERSION_DEL_ESQUEMA {
+            conexion.execute_batch(AGREGAR_COMPRESION)?;
+        }
         Ok(Self { conexion })
     }
 
@@ -87,13 +120,14 @@ impl Historial {
         if let Some(id) = existente {
             transaccion.execute(TOCAR, [id])?;
         } else {
-            let bytes: usize = formatos.iter().map(|formato| formato.datos.len()).sum();
+            let empacados = formatos.iter().map(empacar).collect::<Result<Vec<_>>>()?;
+            let bytes: usize = empacados.iter().map(|(datos, _)| datos.len()).sum();
             transaccion.execute(INSERTAR_ITEM, params![huella, bytes as i64, resumen])?;
             let id = transaccion.last_insert_rowid();
-            for (orden, formato) in formatos.iter().enumerate() {
+            for (orden, (formato, (datos, comprimido))) in formatos.iter().zip(&empacados).enumerate() {
                 transaccion.execute(
                     INSERTAR_FORMATO,
-                    params![id, orden as i64, formato.nombre, formato.datos],
+                    params![id, orden as i64, formato.nombre, datos.as_ref(), comprimido],
                 )?;
             }
             transaccion.execute(PODAR, [TOPE_DE_ITEMS, TOPE_DE_BYTES])?;
@@ -112,7 +146,10 @@ impl Historial {
         };
         let mut consulta = self.conexion.prepare(FORMATOS_DEL_ITEM)?;
         let formatos = consulta
-            .query_map([id], |fila| Ok(Formato { nombre: fila.get(0)?, datos: fila.get(1)? }))?
+            .query_map([id], |fila| {
+                let datos = desempacar(fila.get(COLUMNA_DE_DATOS)?, fila.get(2)?)?;
+                Ok(Formato { nombre: fila.get(0)?, datos })
+            })?
             .collect::<Result<Vec<_>>>()?;
         Ok(Some(Item { id, resumen, formatos }))
     }

@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 rusqlite = { version = "0.32", features = ["bundled"] }
 sha2 = "0.10"
+zstd = "0.13"
 
 [dependencies.windows]
 version = "0.61"
