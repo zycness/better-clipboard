@@ -1,6 +1,6 @@
 # Panel de better-clipboard: diseño para implementar
 
-Los dibujos están en `better-clipboard.pen`. Los colores que cambian respecto del tema por defecto, en `tema.json`.
+Los dibujos están en `better-clipboard.pen`, que no se versiona: queda en el disco de quien diseña. Los colores que cambian respecto del tema por defecto, en `tema.json`.
 
 | Página del `.pen` | Qué tiene |
 | --- | --- |
@@ -22,7 +22,7 @@ El `.pen` usa Open Sans porque pen.dev no tiene Segoe UI. En la app va la fuente
 
 ## Estructura
 
-Ventana de 352 × 400 px lógicos. Hoy `constantes.rs` dice 350: 352 cierra con la grilla de 4.
+El área útil mide 352 × 400 px lógicos. La ventana tiene que ser más grande: Windows le deja un marco invisible de 8 px a la izquierda, a la derecha y abajo. Pidiendo 352 × 400, el panel queda de 336 × 392. Se calcula restando `GetClientRect` a `GetWindowRect`, y la posición se corre lo mismo.
 
 | Zona | Alto | Componente de GPUI Kit |
 | --- | ---: | --- |
@@ -75,7 +75,7 @@ Las medidas son relación con la letra base de 16: usar `h_10`, `h_8`, `h_11`, `
 | Con Ctrl apretada | Mientras se mantiene. Los números y el pie cambian juntos | — |
 | Ver | Flecha derecha. Ocupa todo el panel | Pega lo que se ve |
 | Recién borrado | 8 segundos en el pie, o hasta otra acción que lo use. Ctrl+Z sirve hasta cerrar el panel aunque el aviso ya no esté | Pega la nueva elegida |
-| Borrar historial | Pregunta con la cantidad exacta. Empieza en `Cancelar` | El botón marcado |
+| Borrar historial | Pregunta con la cantidad exacta. Empieza en `Cancelar` | El botón marcado. **Con `AlertDialog` hay que poner `keyboard(false)`**, ver «Menú y diálogo sin foco» |
 | La última copia no está | La copia actual no se pudo guardar. Avisa arriba de la lista | Pega la elegida |
 | No se pudo pegar | Falló la escritura del portapapeles. El panel sigue abierto | Reintenta |
 | Historial ilegible | No se pudo abrir o leer la base | Reintenta |
@@ -231,9 +231,20 @@ Los demás textos son los del `.pen`, tal cual.
 3. Búsqueda, filtros, fijar, borrar con deshacer, borrar historial, Ctrl+número.
 4. Miniaturas, Ver y pegar sin formato.
 
+## Menú y diálogo sin foco
+
+Probado en Windows con gpui-kit 0.12, en una app aparte con `WS_EX_NOACTIVATE` y `MA_NOACTIVATE`. Los componentes del kit sirven: se abren, se quedan abiertos, muestran el foco y responden a teclado y clic sin que la ventana pase al frente.
+
+- **`Enter` borra aunque esté marcado Cancelar.** `AlertDialog` ata `Enter` a confirmar en todo el diálogo. Con `.keyboard(false)`, `Enter` acciona el botón marcado. `Esc` deja de andar: lo atiende el panel con `close_dialog`.
+- **Mandar bajada y subida.** Los botones se accionan al soltar la tecla. `Window::dispatch_keystroke` manda solo la bajada; después va un `PlatformInput::KeyUp` con `dispatch_event`. Al menú le alcanza la bajada.
+- **Las letras atraviesan el menú.** Con el menú abierto, una letra llega al panel y escribiría en la búsqueda. Las teclas se reparten según qué está abierto.
+- **Un menú abierto sobrevive a ocultar la ventana.** Al ocultar el panel hay que cerrar menú, diálogo y Ver, o aparecen en el próximo Win+V.
+- **El tamaño se cambia fuera de `update`.** Si `SetWindowPos` cambia el tamaño dentro de un `update` de GPUI, el aviso se pierde: la ventana mide 352 y GPUI sigue dibujando para 1424, con lo alineado a la derecha fuera de la vista. Con `show: false`, la primera vez siempre hay cambio, porque la ventana nace con el tamaño que elige Windows.
+- **Aspecto.** El diálogo del kit usa letra de 14 en la explicación y un botón de peligro suave. Se acepta tal cual, no hace falta igualarlo al dibujo.
+
 ## Riesgos y lo que no se probó
 
-- **Menú y diálogo sin foco.** `PopupMenu` y `AlertDialog` esperan teclas que esta ventana no recibe. `Window::dispatch_keystroke` permite reenviárselas desde el gancho; falta comprobar que no se cierren solos en una ventana inactiva. Si se cierran, componerlos en el panel con las medidas del `.pen`.
+- **Clic físico y gancho.** En esa prueba las teclas y los clics se mandaron directo a la ventana. Tampoco se probó con la pantalla a más de 100 %.
 - **Apps como administrador.** Es esperable que el gancho no reciba teclas y Win+V abra el panel de Windows. El diseño no agrega un estado para eso.
 - **Truncados.** Medidos con Segoe UI a 14 px: entran unos 45 caracteres. No se vio en un panel real.
 - **«con formato»** va a aparecer en casi todo texto copiado de una web, porque el navegador agrega HTML. Es cierto y es justo donde sirve pegar sin formato. Si en uso real molesta, se saca del renglón y queda solo en el pie.
