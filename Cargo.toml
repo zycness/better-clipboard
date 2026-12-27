@@ -2,6 +2,7 @@
 name = "better-clipboard"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 rusqlite = { version = "0.32", features = ["bundled"] }
