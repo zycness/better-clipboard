@@ -1,39 +1,45 @@
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::thread;
 
-use windows::Win32::Foundation::{E_FAIL, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{E_FAIL, HINSTANCE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
-    VK_V,
+    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LWIN, VK_MENU,
+    VK_RETURN, VK_RWIN, VK_SHIFT, VK_UP, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, MSG, PostMessageW,
-    SetWindowsHookExW, WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
+    CallNextHookEx, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
+    SetWindowsHookExW, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN,
+    WM_RBUTTONDOWN, WM_SYSKEYDOWN,
 };
 use windows::core::{Error, Result};
 
-use crate::constantes::ATAJO_PEDIDO;
+use crate::eventos::{Evento, emitir};
+use crate::ventana;
 
 const MARCA_PROPIA: usize = 0x4243_4C50;
 const TECLA_SIN_USO: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
 const VENCIMIENTO_DE_REPETICION_MS: u32 = 1500;
 
-static VENTANA: AtomicIsize = AtomicIsize::new(0);
 static V_TRAGADA: AtomicBool = AtomicBool::new(false);
 static ULTIMA_BAJADA: AtomicU32 = AtomicU32::new(0);
 
-fn atender_gancho(aviso: mpsc::Sender<Result<()>>) {
-    // SAFETY: `gancho` es una función estática con la firma de HOOKPROC y el módulo es el del propio proceso.
-    let instalado = unsafe {
-        GetModuleHandleW(None).and_then(|modulo| {
-            SetWindowsHookExW(WH_KEYBOARD_LL, Some(gancho), Some(HINSTANCE(modulo.0)), 0)
-        })
-    };
+fn instalar() -> Result<()> {
+    // SAFETY: los ganchos son funciones estáticas con la firma de HOOKPROC y el módulo es el del propio proceso.
+    unsafe {
+        let modulo = HINSTANCE(GetModuleHandleW(None)?.0);
+        SetWindowsHookExW(WH_KEYBOARD_LL, Some(gancho_de_teclado), Some(modulo), 0)?;
+        SetWindowsHookExW(WH_MOUSE_LL, Some(gancho_de_mouse), Some(modulo), 0)?;
+    }
+    Ok(())
+}
+
+fn atender_ganchos(aviso: mpsc::Sender<Result<()>>) {
+    let instalado = instalar();
     let fallo = instalado.is_err();
-    let _ = aviso.send(instalado.map(|_| ()));
+    let _ = aviso.send(instalado);
     if fallo {
         return;
     }
@@ -42,10 +48,9 @@ fn atender_gancho(aviso: mpsc::Sender<Result<()>>) {
     while unsafe { GetMessageW(&mut mensaje, None, 0, 0) }.0 > 0 {}
 }
 
-pub fn instalar_gancho(ventana: HWND) -> Result<()> {
-    VENTANA.store(ventana.0 as isize, Ordering::Relaxed);
+pub fn instalar_ganchos() -> Result<()> {
     let (aviso, espera) = mpsc::channel();
-    thread::spawn(move || atender_gancho(aviso));
+    thread::spawn(move || atender_ganchos(aviso));
     espera.recv().map_err(|_| Error::from(E_FAIL))?
 }
 
@@ -90,20 +95,15 @@ pub fn pegar() {
     ]);
 }
 
-fn pedir_atajo() {
+fn pedir_panel() {
     enviar(&[
         evento(TECLA_SIN_USO, KEYBD_EVENT_FLAGS(0)),
         evento(TECLA_SIN_USO, KEYEVENTF_KEYUP),
     ]);
-    let ventana = HWND(VENTANA.load(Ordering::Relaxed) as *mut _);
-    // SAFETY: PostMessageW valida el identificador de ventana y falla con error si ya no existe.
-    let _ = unsafe { PostMessageW(Some(ventana), ATAJO_PEDIDO, WPARAM(0), LPARAM(0)) };
+    emitir(Evento::Alternar);
 }
 
-fn hay_que_tragar(tecla: &KBDLLHOOKSTRUCT, baja: bool) -> bool {
-    if tecla.dwExtraInfo == MARCA_PROPIA || tecla.vkCode != u32::from(VK_V.0) {
-        return false;
-    }
+fn atajo(tecla: &KBDLLHOOKSTRUCT, baja: bool) -> bool {
     if !baja {
         return V_TRAGADA.swap(false, Ordering::Relaxed);
     }
@@ -116,19 +116,63 @@ fn hay_que_tragar(tecla: &KBDLLHOOKSTRUCT, baja: bool) -> bool {
         if !pedido {
             return false;
         }
-        pedir_atajo();
+        pedir_panel();
     }
     ULTIMA_BAJADA.store(tecla.time, Ordering::Relaxed);
     true
 }
 
-unsafe extern "system" fn gancho(codigo: i32, mensaje: WPARAM, datos: LPARAM) -> LRESULT {
+fn navegacion(tecla: &KBDLLHOOKSTRUCT, baja: bool) -> bool {
+    if !ventana::visible() {
+        return false;
+    }
+    let pedido = match VIRTUAL_KEY(tecla.vkCode as u16) {
+        VK_UP => Evento::Arriba,
+        VK_DOWN => Evento::Abajo,
+        VK_RETURN => Evento::Confirmar,
+        VK_ESCAPE => Evento::Cerrar,
+        _ => return false,
+    };
+    if baja {
+        emitir(pedido);
+    }
+    true
+}
+
+fn hay_que_tragar(tecla: &KBDLLHOOKSTRUCT, baja: bool) -> bool {
+    if tecla.dwExtraInfo == MARCA_PROPIA {
+        return false;
+    }
+    if tecla.vkCode == u32::from(VK_V.0) {
+        return atajo(tecla, baja);
+    }
+    navegacion(tecla, baja)
+}
+
+unsafe extern "system" fn gancho_de_teclado(
+    codigo: i32,
+    mensaje: WPARAM,
+    datos: LPARAM,
+) -> LRESULT {
     if codigo == HC_ACTION as i32 {
         // SAFETY: con HC_ACTION, Windows garantiza que `datos` apunta a un KBDLLHOOKSTRUCT válido durante la llamada.
         let tecla = unsafe { &*(datos.0 as *const KBDLLHOOKSTRUCT) };
         let baja = matches!(mensaje.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         if hay_que_tragar(tecla, baja) {
             return LRESULT(1);
+        }
+    }
+    // SAFETY: se reenvían sin tocar los mismos argumentos que entregó Windows.
+    unsafe { CallNextHookEx(None, codigo, mensaje, datos) }
+}
+
+unsafe extern "system" fn gancho_de_mouse(codigo: i32, mensaje: WPARAM, datos: LPARAM) -> LRESULT {
+    let boton = matches!(mensaje.0 as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN);
+    if codigo == HC_ACTION as i32 && boton && ventana::visible() {
+        // SAFETY: con HC_ACTION, Windows garantiza que `datos` apunta a un MSLLHOOKSTRUCT válido durante la llamada.
+        let mouse = unsafe { &*(datos.0 as *const MSLLHOOKSTRUCT) };
+        if !ventana::contiene(mouse.pt) {
+            emitir(Evento::Cerrar);
         }
     }
     // SAFETY: se reenvían sin tocar los mismos argumentos que entregó Windows.
