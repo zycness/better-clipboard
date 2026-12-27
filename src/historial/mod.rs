@@ -1,6 +1,8 @@
 mod busqueda;
 mod constantes;
 mod esquema;
+#[cfg(test)]
+pub(crate) mod pruebas;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

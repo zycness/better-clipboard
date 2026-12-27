@@ -23,6 +23,8 @@ mod fila;
 mod lista;
 mod menus;
 mod pie;
+#[cfg(test)]
+mod pruebas;
 mod teclas;
 mod ver;
 
@@ -81,7 +83,7 @@ struct Reenvio {
     con_subida: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Pantalla {
     Ilegible,
     PrimeraVez,
