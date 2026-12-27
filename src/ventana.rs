@@ -17,6 +17,7 @@ use crate::cursor_de_texto;
 
 const SEPARACION_DEL_CURSOR: f32 = 8.0;
 const INTENTOS_DE_ACOMODO: usize = 3;
+const COORDENADA_FUERA_DE_PANTALLA: i32 = -20_000;
 
 #[derive(Default)]
 struct Marco {
@@ -28,7 +29,12 @@ struct Marco {
 
 static PANEL: AtomicIsize = AtomicIsize::new(0);
 static VISIBLE: AtomicBool = AtomicBool::new(false);
+static FUERA_DE_PANTALLA: AtomicBool = AtomicBool::new(false);
 static PROCESO_ORIGINAL: AtomicIsize = AtomicIsize::new(0);
+
+pub fn trabajar_fuera_de_pantalla() {
+    FUERA_DE_PANTALLA.store(true, Ordering::Relaxed);
+}
 
 fn panel() -> HWND {
     HWND(PANEL.load(Ordering::Relaxed) as *mut _)
@@ -126,6 +132,20 @@ fn ancla() -> RECT {
 }
 
 fn lugar() -> RECT {
+    if FUERA_DE_PANTALLA.load(Ordering::Relaxed) {
+        // SAFETY: GetDpiForWindow valida la ventana.
+        let dpi = unsafe { GetDpiForWindow(panel()) };
+        let dpi = if dpi == 0 { USER_DEFAULT_SCREEN_DPI } else { dpi };
+        let escala = dpi as f32 / USER_DEFAULT_SCREEN_DPI as f32;
+        let ancho = (ANCHO_DEL_PANEL * escala).round() as i32;
+        let alto = (ALTO_DEL_PANEL * escala).round() as i32;
+        return RECT {
+            left: COORDENADA_FUERA_DE_PANTALLA,
+            top: COORDENADA_FUERA_DE_PANTALLA,
+            right: COORDENADA_FUERA_DE_PANTALLA + ancho,
+            bottom: COORDENADA_FUERA_DE_PANTALLA + alto,
+        };
+    }
     let ancla = ancla();
     let referencia = POINT { x: ancla.left, y: ancla.top };
     let mut monitor = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };

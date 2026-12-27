@@ -31,6 +31,7 @@ const TOPE_DE_ITEMS: i64 = 1000;
 const TOPE_DE_BYTES: i64 = 512 * 1024 * 1024;
 const ESPERA_SI_ESTA_OCUPADA: Duration = Duration::from_secs(5);
 const TOPE_DE_CARACTERES: usize = 10_000;
+const VISIBLE_EN_RESUMEN: usize = 40;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tipo {
@@ -372,7 +373,8 @@ impl Historial {
         if ficha.tipo == Tipo::Imagen {
             return Ok(None);
         }
-        let resumen = normalizar(&ficha.resumen);
+        let visible: String = ficha.resumen.chars().take(VISIBLE_EN_RESUMEN).collect();
+        let resumen = normalizar(&visible);
         let ausentes: Vec<&String> =
             palabras.iter().filter(|palabra| !resumen.contains(palabra.as_str())).collect();
         if ausentes.is_empty() {

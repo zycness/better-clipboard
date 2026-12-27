@@ -80,15 +80,19 @@ impl Panel {
                 .min_w_0()
                 .pl_2()
                 .gap_1()
-                .child(Icon::new(IconName::CircleAlert).size_4().flex_shrink_0().text_color(tema.danger))
+                .child(Icon::new(IconName::CircleAlert).size_3p5().flex_shrink_0().text_color(tema.danger))
                 .child(div().flex_1().min_w_0().truncate().text_xs().child(textos::NO_SE_PUDO_PEGAR))
                 .into_any_element(),
-            accion(
-                textos::TECLA_ENTER,
-                textos::PIE_REINTENTAR,
-                cx,
-                cx.listener(|panel, _, _, cx| panel.pegar_elegida(false, cx)),
-            ),
+            Button::new(textos::PIE_REINTENTAR)
+                .ghost()
+                .small()
+                .compact()
+                .px_1()
+                .accessibility_label(textos::PIE_REINTENTAR)
+                .child(Kbd::label(textos::TECLA_ENTER))
+                .child(verbo(textos::PIE_REINTENTAR, cx))
+                .on_click(cx.listener(|panel, _, _, cx| panel.pegar_elegida(false, cx)))
+                .into_any_element(),
         ]
     }
 

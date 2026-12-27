@@ -5,6 +5,8 @@ use rusqlite::{Connection, params};
 
 use super::{Filtro, Historial, Tipo, Vista, coincidencias};
 use crate::constantes::{FORMATO_ARCHIVOS, FORMATO_HTML, FORMATO_PNG, FORMATO_TEXTO};
+pub(crate) use crate::guion::sembrar::{html, texto};
+use crate::guion::sembrar::{archivos, hdrop, utf16};
 use crate::portapapeles::Formato;
 
 static CONTADOR: AtomicU64 = AtomicU64::new(0);
@@ -21,27 +23,6 @@ pub(crate) fn ruta_temporal(nombre: &str) -> PathBuf {
     carpeta.join("historial.db")
 }
 
-fn utf16(texto: &str) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity((texto.len() + 1) * 2);
-    for unidad in texto.encode_utf16().chain(std::iter::once(0)) {
-        bytes.extend_from_slice(&unidad.to_le_bytes());
-    }
-    bytes
-}
-
-fn hdrop(rutas: &[&str]) -> Vec<u8> {
-    let mut bytes = vec![0u8; 20];
-    bytes[0..4].copy_from_slice(&20u32.to_le_bytes());
-    bytes[16..20].copy_from_slice(&1u32.to_le_bytes());
-    for ruta in rutas {
-        for unidad in ruta.encode_utf16().chain(std::iter::once(0)) {
-            bytes.extend_from_slice(&unidad.to_le_bytes());
-        }
-    }
-    bytes.extend_from_slice(&0u16.to_le_bytes());
-    bytes
-}
-
 fn png_minimo() -> Vec<u8> {
     let mut bytes = vec![0u8; 24];
     bytes[0..8].copy_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
@@ -50,19 +31,8 @@ fn png_minimo() -> Vec<u8> {
     bytes
 }
 
-pub(crate) fn texto(contenido: &str) -> Formato {
-    Formato { nombre: FORMATO_TEXTO.into(), datos: utf16(contenido) }
-}
-
-pub(crate) fn html(contenido: &str) -> Vec<Formato> {
-    vec![
-        texto(contenido),
-        Formato { nombre: FORMATO_HTML.into(), datos: format!("<b>{contenido}</b>\0").into_bytes() },
-    ]
-}
-
 pub(crate) fn archivo(ruta: &str) -> Formato {
-    Formato { nombre: FORMATO_ARCHIVOS.into(), datos: hdrop(&[ruta]) }
+    archivos(&[ruta])
 }
 
 fn insertar_v1(conexion: &Connection, usado: i64, resumen: &str, formatos: &[(&str, Vec<u8>)]) {

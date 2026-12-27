@@ -309,6 +309,14 @@ impl Panel {
         cx.notify();
     }
 
+    pub fn soltar_historial(&mut self) {
+        self.historial = None;
+    }
+
+    pub fn reabrir_historial(&mut self) {
+        self.historial = abrir_historial(&self.ruta);
+    }
+
     fn medir_filas(&mut self) {
         let alto = ALTO_DE_FILA.to_pixels(self.letra_base);
         let alto_con_imagen = ALTO_DE_FILA_CON_IMAGEN.to_pixels(self.letra_base);
