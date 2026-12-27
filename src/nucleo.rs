@@ -1,35 +1,45 @@
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, Ordering};
-use std::sync::mpsc;
+use std::sync::mpsc::Sender;
 use std::thread;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::DataExchange::AddClipboardFormatListener;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, HWND_MESSAGE, KillTimer, MSG,
-    PostMessageW, RegisterClassW, SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLIPBOARDUPDATE,
-    WM_TIMER, WNDCLASSW,
+    PostMessageW, RegisterClassW, SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP,
+    WM_CLIPBOARDUPDATE, WM_TIMER, WNDCLASSW,
 };
 use windows::core::w;
 
-use crate::constantes::PEGAR_ITEM;
-use crate::eventos::{Evento, emitir};
-use crate::historial::Historial;
+use crate::constantes::{FORMATO_TEXTO, PEGAR_ITEM};
+use crate::eventos::{Evento, MotivoSinGuardar, emitir};
+use crate::historial::{Historial, Tipo};
 use crate::portapapeles::{self, Formato, Lectura};
-use crate::{resumen, teclado};
+use crate::{miniaturas, origen, resumen, teclado, ventana};
 
+const REINTENTAR_HISTORIAL: u32 = WM_APP + 2;
 const RELOJ_DE_SOLTADO: usize = 1;
 const PASO_DEL_RELOJ_MS: u32 = 10;
+const TOPE_DE_SOLTADO: Duration = Duration::from_secs(2);
 const RELOJ_DE_LECTURA: usize = 2;
 const ESPERA_DE_LECTURA_MS: u32 = 50;
 
 static VENTANA: AtomicIsize = AtomicIsize::new(0);
 
+struct Arranque {
+    ruta: PathBuf,
+    miniaturas: Sender<i64>,
+}
+
 thread_local! {
+    static ARRANQUE: OnceCell<Arranque> = const { OnceCell::new() };
     static HISTORIAL: RefCell<Option<Historial>> = const { RefCell::new(None) };
-    static ITEM_PEDIDO: Cell<i64> = const { Cell::new(0) };
+    static APP_DE_ORIGEN: RefCell<Option<String>> = const { RefCell::new(None) };
+    static LIMITE_DE_SOLTADO: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 fn con_historial<T>(usar: impl FnOnce(&mut Historial) -> rusqlite::Result<T>) -> Option<T> {
@@ -40,12 +50,53 @@ fn con_historial<T>(usar: impl FnOnce(&mut Historial) -> rusqlite::Result<T>) ->
     })
 }
 
+fn pedir_miniatura(id: i64) {
+    ARRANQUE.with(|arranque| {
+        if let Some(arranque) = arranque.get() {
+            let _ = arranque.miniaturas.send(id);
+        }
+    });
+}
+
+fn abrir_historial() -> bool {
+    let abierto = ARRANQUE
+        .with(|arranque| arranque.get().map(|arranque| Historial::abrir(&arranque.ruta)));
+    let historial = match abierto {
+        Some(Ok(historial)) => historial,
+        Some(Err(error)) => {
+            println!("no se pudo abrir el historial: {error}");
+            return false;
+        }
+        None => return false,
+    };
+    if let Err(error) = historial.purgar_borrados() {
+        println!("no se pudieron purgar los borrados: {error}");
+    }
+    match historial.imagenes_sin_miniatura() {
+        Ok(pendientes) => pendientes.into_iter().for_each(pedir_miniatura),
+        Err(error) => println!("no se pudieron listar las miniaturas pendientes: {error}"),
+    }
+    HISTORIAL.set(Some(historial));
+    true
+}
+
+fn arrancar_historial(ventana: HWND) {
+    if HISTORIAL.with_borrow(Option::is_some) || !abrir_historial() {
+        return;
+    }
+    APP_DE_ORIGEN.set(None);
+    al_copiar(ventana);
+}
+
 fn guardar_copia(formatos: &[Formato]) {
     let resumen = resumen::resumir(formatos);
-    match con_historial(|historial| historial.guardar(formatos, &resumen)) {
-        Some(true) => println!("copiado: {resumen}"),
-        Some(false) => println!("repetido: {resumen}"),
-        None => return,
+    let app = APP_DE_ORIGEN.take();
+    let guardado = con_historial(|historial| historial.guardar(formatos, &resumen, app.as_deref()));
+    let Some(guardado) = guardado else {
+        return;
+    };
+    if guardado.nuevo && resumen::clasificar(formatos) == Tipo::Imagen {
+        pedir_miniatura(guardado.id);
     }
     emitir(Evento::HistorialCambio);
 }
@@ -56,31 +107,62 @@ fn al_copiar(ventana: HWND) {
     }
     match portapapeles::leer(ventana) {
         Ok(Lectura::Contenido(formatos)) => guardar_copia(&formatos),
-        Ok(Lectura::SinContenido) => println!("copia sin formatos guardables"),
-        Ok(Lectura::Excluido) => println!("copia excluida del historial"),
-        Ok(Lectura::MuyGrande) => println!("copia demasiado grande para el historial"),
-        Err(error) => println!("no se pudo leer el portapapeles: {error}"),
+        Ok(Lectura::SinContenido) => {}
+        Ok(Lectura::Excluido) => emitir(Evento::CopiaSinGuardar(MotivoSinGuardar::Excluida)),
+        Ok(Lectura::MuyGrande) => emitir(Evento::CopiaSinGuardar(MotivoSinGuardar::MuyGrande)),
+        Err(error) => {
+            println!("no se pudo leer el portapapeles: {error}");
+            emitir(Evento::CopiaSinGuardar(MotivoSinGuardar::Ilegible));
+        }
     }
 }
 
-fn pegar_item(ventana: HWND, id: i64) {
+fn al_cambiar_el_portapapeles(ventana: HWND) {
+    if !portapapeles::es_propio(ventana) {
+        APP_DE_ORIGEN.set(origen::app_de_origen());
+    }
+    // SAFETY: `ventana` es la ventana viva de este hilo y el reloj se identifica por una constante propia.
+    unsafe { SetTimer(Some(ventana), RELOJ_DE_LECTURA, ESPERA_DE_LECTURA_MS, None) };
+}
+
+fn solo_texto(formatos: &[Formato]) -> &[Formato] {
+    formatos
+        .iter()
+        .position(|formato| formato.nombre == FORMATO_TEXTO)
+        .map_or(formatos, |puesto| &formatos[puesto..=puesto])
+}
+
+fn pegar_item(ventana: HWND, id: i64, sin_formato: bool) {
     // SAFETY: `ventana` es la ventana viva de este hilo; KillTimer solo devuelve Ok si el reloj estaba armado.
     if unsafe { KillTimer(Some(ventana), RELOJ_DE_LECTURA) }.is_ok() {
         al_copiar(ventana);
     }
     let Some(Some(item)) = con_historial(|historial| historial.item(id)) else {
-        emitir(Evento::FalloAlPegar("Ese ítem ya no está en el historial".into()));
+        emitir(Evento::FalloAlPegar);
         return;
     };
-    match portapapeles::escribir(ventana, &item.formatos) {
-        Ok(()) => {
-            teclado::pegar();
-            con_historial(|historial| historial.tocar(id));
-            println!("pegado: {}", item.resumen);
-            emitir(Evento::Pegado);
-        }
-        Err(error) => emitir(Evento::FalloAlPegar(format!("No se pudo pegar: {error}"))),
+    let formatos = if sin_formato { solo_texto(&item.formatos) } else { &item.formatos };
+    if let Err(error) = portapapeles::escribir(ventana, formatos) {
+        println!("no se pudo escribir el portapapeles: {error}");
+        emitir(Evento::FalloAlPegar);
+        return;
     }
+    con_historial(|historial| historial.tocar(id));
+    emitir(Evento::Pegado);
+    LIMITE_DE_SOLTADO.set(Some(Instant::now() + TOPE_DE_SOLTADO));
+    // SAFETY: `ventana` es la ventana viva de este hilo y el reloj se identifica por una constante propia.
+    unsafe { SetTimer(Some(ventana), RELOJ_DE_SOLTADO, PASO_DEL_RELOJ_MS, None) };
+}
+
+fn mandar_la_tecla(ventana: HWND) {
+    let listo = !ventana::visible() && teclado::modificadores_sueltos();
+    let a_tiempo = LIMITE_DE_SOLTADO.get().is_some_and(|limite| Instant::now() < limite);
+    if !listo && a_tiempo {
+        return;
+    }
+    // SAFETY: `ventana` es la ventana viva de este hilo y el reloj se identifica por una constante propia.
+    let _ = unsafe { KillTimer(Some(ventana), RELOJ_DE_SOLTADO) };
+    teclado::pegar();
 }
 
 unsafe extern "system" fn procesar(
@@ -89,27 +171,18 @@ unsafe extern "system" fn procesar(
     parametro: WPARAM,
     datos: LPARAM,
 ) -> LRESULT {
-    // SAFETY: `ventana` es la ventana viva que recibe el mensaje y los relojes se identifican por constantes propias.
-    unsafe {
-        match mensaje {
-            WM_CLIPBOARDUPDATE => {
-                SetTimer(Some(ventana), RELOJ_DE_LECTURA, ESPERA_DE_LECTURA_MS, None);
-            }
-            WM_TIMER if parametro.0 == RELOJ_DE_LECTURA => {
-                let _ = KillTimer(Some(ventana), RELOJ_DE_LECTURA);
-                al_copiar(ventana);
-            }
-            PEGAR_ITEM => {
-                ITEM_PEDIDO.set(datos.0 as i64);
-                SetTimer(Some(ventana), RELOJ_DE_SOLTADO, PASO_DEL_RELOJ_MS, None);
-            }
-            WM_TIMER if parametro.0 == RELOJ_DE_SOLTADO && !teclado::win_apretada() => {
-                let _ = KillTimer(Some(ventana), RELOJ_DE_SOLTADO);
-                pegar_item(ventana, ITEM_PEDIDO.get());
-            }
-            WM_TIMER if parametro.0 == RELOJ_DE_SOLTADO => {}
-            _ => return DefWindowProcW(ventana, mensaje, parametro, datos),
+    match mensaje {
+        WM_CLIPBOARDUPDATE => al_cambiar_el_portapapeles(ventana),
+        WM_TIMER if parametro.0 == RELOJ_DE_LECTURA => {
+            // SAFETY: `ventana` es la ventana viva que recibe el mensaje y el reloj se identifica por una constante propia.
+            let _ = unsafe { KillTimer(Some(ventana), RELOJ_DE_LECTURA) };
+            al_copiar(ventana);
         }
+        WM_TIMER if parametro.0 == RELOJ_DE_SOLTADO => mandar_la_tecla(ventana),
+        PEGAR_ITEM => pegar_item(ventana, datos.0 as i64, parametro.0 != 0),
+        REINTENTAR_HISTORIAL => arrancar_historial(ventana),
+        // SAFETY: se reenvían sin tocar los mismos argumentos que entregó el sistema.
+        _ => return unsafe { DefWindowProcW(ventana, mensaje, parametro, datos) },
     }
     LRESULT(0)
 }
@@ -144,20 +217,20 @@ fn crear_ventana() -> windows::core::Result<HWND> {
     }
 }
 
-fn preparar(ruta: &PathBuf) -> Result<HWND, String> {
-    let historial = Historial::abrir(ruta).map_err(|error| error.to_string())?;
-    HISTORIAL.set(Some(historial));
-    crear_ventana().map_err(|error| error.to_string())
-}
-
-fn correr(ruta: PathBuf, aviso: mpsc::Sender<Result<(), String>>) {
-    let preparado = preparar(&ruta);
-    let _ = aviso.send(preparado.as_ref().map(|_| ()).map_err(Clone::clone));
-    let Ok(ventana) = preparado else {
-        return;
+fn correr(ruta: PathBuf) {
+    let ventana = match crear_ventana() {
+        Ok(ventana) => ventana,
+        Err(error) => {
+            println!("no se pudo crear la ventana del núcleo: {error}");
+            return;
+        }
     };
+    let miniaturas = miniaturas::lanzar(ruta.clone());
+    ARRANQUE.with(|arranque| {
+        let _ = arranque.set(Arranque { ruta, miniaturas });
+    });
     VENTANA.store(ventana.0 as isize, Ordering::Relaxed);
-    al_copiar(ventana);
+    arrancar_historial(ventana);
     let mut mensaje = MSG::default();
     // SAFETY: `mensaje` es una variable local que vive durante todo el bucle.
     unsafe {
@@ -167,14 +240,25 @@ fn correr(ruta: PathBuf, aviso: mpsc::Sender<Result<(), String>>) {
     }
 }
 
-pub fn lanzar(ruta: PathBuf) -> Result<(), String> {
-    let (aviso, espera) = mpsc::channel();
-    thread::spawn(move || correr(ruta, aviso));
-    espera.recv().map_err(|error| error.to_string())?
+fn avisar(mensaje: u32, parametro: WPARAM, datos: LPARAM) -> bool {
+    let ventana = VENTANA.load(Ordering::Relaxed);
+    if ventana == 0 {
+        return false;
+    }
+    // SAFETY: PostMessageW valida el identificador de ventana y falla con error si ya no existe.
+    unsafe { PostMessageW(Some(HWND(ventana as *mut _)), mensaje, parametro, datos) }.is_ok()
 }
 
-pub fn pedir_pegado(id: i64) {
-    let ventana = HWND(VENTANA.load(Ordering::Relaxed) as *mut _);
-    // SAFETY: PostMessageW valida el identificador de ventana y falla con error si ya no existe.
-    let _ = unsafe { PostMessageW(Some(ventana), PEGAR_ITEM, WPARAM(0), LPARAM(id as isize)) };
+pub fn lanzar(ruta: PathBuf) {
+    thread::spawn(move || correr(ruta));
+}
+
+pub fn pedir_pegado(id: i64, sin_formato: bool) {
+    if !avisar(PEGAR_ITEM, WPARAM(usize::from(sin_formato)), LPARAM(id as isize)) {
+        emitir(Evento::FalloAlPegar);
+    }
+}
+
+pub fn reintentar_historial() {
+    avisar(REINTENTAR_HISTORIAL, WPARAM(0), LPARAM(0));
 }

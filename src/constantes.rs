@@ -12,4 +12,3 @@ pub const FORMATO_PNG: &str = "PNG";
 
 pub const ANCHO_DEL_PANEL: f32 = 352.0;
 pub const ALTO_DEL_PANEL: f32 = 400.0;
-pub const ITEMS_EN_EL_PANEL: i64 = 50;

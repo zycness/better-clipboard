@@ -595,6 +595,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "gpui-kit",
+ "image",
  "raw-window-handle",
  "rusqlite",
  "sha2 0.10.9",

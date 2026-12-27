@@ -2,15 +2,45 @@ use std::sync::LazyLock;
 
 use async_channel::{Receiver, Sender};
 
-pub enum Evento {
-    Alternar,
+pub enum Tecla {
+    Enter { sin_formato: bool },
+    Numero(u8),
     Arriba,
     Abajo,
-    Confirmar,
+    RePag,
+    AvPag,
+    Inicio,
+    Fin,
+    Tab { atras: bool },
+    Derecha,
+    Izquierda,
+    Texto(String),
+    Retroceso,
+    VaciarBusqueda,
+    Suprimir,
+    Deshacer,
+    Fijar,
+    Menu,
+    BorrarHistorial,
+    Escape,
+}
+
+pub enum MotivoSinGuardar {
+    MuyGrande,
+    Excluida,
+    Ilegible,
+}
+
+pub enum Evento {
+    Alternar,
+    Tecla(Tecla),
+    Ctrl(bool),
     Cerrar,
     HistorialCambio,
+    MiniaturaLista(i64),
+    CopiaSinGuardar(MotivoSinGuardar),
     Pegado,
-    FalloAlPegar(String),
+    FalloAlPegar,
 }
 
 static CANAL: LazyLock<(Sender<Evento>, Receiver<Evento>)> =

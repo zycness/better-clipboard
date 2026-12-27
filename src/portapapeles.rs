@@ -1,5 +1,5 @@
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
@@ -22,6 +22,7 @@ use crate::constantes::{
 
 const INTENTOS_DE_APERTURA: u32 = 10;
 const ESPERA_ENTRE_INTENTOS: Duration = Duration::from_millis(10);
+const PLAZO_DE_ESCRITURA: Duration = Duration::from_millis(100);
 const TOPE_POR_ITEM: usize = 64 * 1024 * 1024;
 const LARGO_MAXIMO_DE_NOMBRE: usize = 64;
 
@@ -48,17 +49,21 @@ pub enum Lectura {
 struct Abierto;
 
 impl Abierto {
+    fn intentar(ventana: HWND) -> Result<Self> {
+        // SAFETY: OpenClipboard valida la ventana; el cierre queda a cargo del Drop de `Abierto`.
+        unsafe { OpenClipboard(Some(ventana)) }?;
+        Ok(Self)
+    }
+
     fn abrir(ventana: HWND) -> Result<Self> {
         let mut intento = 1;
         loop {
-            // SAFETY: OpenClipboard valida la ventana; el cierre queda a cargo del Drop de `Abierto`.
-            match unsafe { OpenClipboard(Some(ventana)) } {
-                Ok(()) => return Ok(Self),
-                Err(error) if intento == INTENTOS_DE_APERTURA => return Err(error),
-                Err(_) => {
+            match Self::intentar(ventana) {
+                Err(_) if intento < INTENTOS_DE_APERTURA => {
                     intento += 1;
                     sleep(ESPERA_ENTRE_INTENTOS);
                 }
+                resultado => return resultado,
             }
         }
     }
@@ -251,10 +256,20 @@ impl Drop for Bloque {
     }
 }
 
-pub fn escribir(ventana: HWND, formatos: &[Formato]) -> Result<()> {
+fn intentar_escribir(ventana: HWND, formatos: &[Formato]) -> Result<()> {
     let bloques = formatos.iter().map(Bloque::reservar).collect::<Result<Vec<_>>>()?;
-    let abierto = Abierto::abrir(ventana)?;
+    let abierto = Abierto::intentar(ventana)?;
     // SAFETY: el portapapeles está abierto por `abierto`.
     unsafe { EmptyClipboard() }?;
     bloques.into_iter().try_for_each(|bloque| bloque.entregar(&abierto))
+}
+
+pub fn escribir(ventana: HWND, formatos: &[Formato]) -> Result<()> {
+    let limite = Instant::now() + PLAZO_DE_ESCRITURA;
+    loop {
+        match intentar_escribir(ventana, formatos) {
+            Err(_) if Instant::now() < limite => sleep(ESPERA_ENTRE_INTENTOS),
+            resultado => return resultado,
+        }
+    }
 }
