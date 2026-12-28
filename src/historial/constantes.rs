@@ -1,3 +1,11 @@
+use std::time::Duration;
+
+pub(super) const TOPE_DE_ITEMS: i64 = 1000;
+pub(super) const TOPE_DE_BYTES: i64 = 512 * 1024 * 1024;
+pub(super) const ESPERA_SI_ESTA_OCUPADA: Duration = Duration::from_secs(5);
+pub(super) const TOPE_DE_CARACTERES: usize = 10_000;
+pub(super) const VISIBLE_EN_RESUMEN: usize = 40;
+
 pub(super) const AJUSTES: &str = "
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
@@ -5,6 +13,11 @@ pub(super) const AJUSTES: &str = "
 ";
 pub(super) const TOCAR: &str = "
     UPDATE items SET usado = (SELECT MAX(usado) + 1 FROM items), usado_ms = ?2 WHERE id = ?1
+";
+pub(super) const TOCAR_HUELLA: &str = "
+    UPDATE items
+    SET usado = (SELECT MAX(usado) + 1 FROM items), usado_ms = ?2
+    WHERE huella = ?1 AND borrado_ms IS NULL
 ";
 pub(super) const REPETIR: &str = "
     UPDATE items

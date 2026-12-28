@@ -85,12 +85,23 @@ fn asegurar_historial() -> bool {
     HISTORIAL.with_borrow(Option::is_some) || abrir_historial()
 }
 
+fn leer_al_arrancar(ventana: HWND) {
+    if portapapeles::es_propio(ventana) {
+        return;
+    }
+    if let Ok(Lectura::Contenido(formatos)) = portapapeles::leer(ventana)
+        && con_historial(|historial| historial.tocar_si_existe(&formatos)) == Some(true)
+    {
+        emitir(Evento::HistorialCambio);
+    }
+}
+
 fn arrancar_historial(ventana: HWND) {
     if HISTORIAL.with_borrow(Option::is_some) || !abrir_historial() {
         return;
     }
     APP_DE_ORIGEN.set(None);
-    al_copiar(ventana);
+    leer_al_arrancar(ventana);
 }
 
 fn guardar_copia(formatos: &[Formato]) {

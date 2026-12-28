@@ -5,7 +5,7 @@ mod esquema;
 pub(crate) mod pruebas;
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, params, params_from_iter};
 
@@ -14,9 +14,11 @@ pub use busqueda::coincidencias;
 use busqueda::{buscable, contenido, normalizar, palabras, plegar, recortar_alrededor};
 use constantes::{
     AJUSTES, BORRAR, BORRAR_A_LA_VISTA, BORRAR_NO_FIJADOS, BUSCAR_HUELLA, CAMBIAR_APP,
-    COLUMNAS_DE_LA_FICHA, CONTAR_BORRABLES, DESHACER_BORRADO, EXISTE_EL_ITEM, FIJAR,
-    FORMATO_DEL_ITEM, FORMATOS_DEL_ITEM, GUARDAR_MINIATURA, INSERTAR_FORMATO, INSERTAR_ITEM,
-    MINIATURA, PODAR, PURGAR_BORRADOS, REPETIR, SOLTAR, TIPO_DEL_ITEM, TOCAR, VACIAR_EL_DIARIO,
+    COLUMNAS_DE_LA_FICHA, CONTAR_BORRABLES, DESHACER_BORRADO, ESPERA_SI_ESTA_OCUPADA,
+    EXISTE_EL_ITEM, FIJAR, FORMATO_DEL_ITEM, FORMATOS_DEL_ITEM, GUARDAR_MINIATURA,
+    INSERTAR_FORMATO, INSERTAR_ITEM, MINIATURA, PODAR, PURGAR_BORRADOS, REPETIR, SOLTAR,
+    TIPO_DEL_ITEM, TOCAR, TOCAR_HUELLA, TOPE_DE_BYTES, TOPE_DE_CARACTERES, TOPE_DE_ITEMS,
+    VACIAR_EL_DIARIO, VISIBLE_EN_RESUMEN,
 };
 use esquema::{
     bmp_desde_dib, consulta_de_fichas, empacar, formato_de, formatos_buscables, huella, migrar,
@@ -26,12 +28,6 @@ use crate::constantes::{
 };
 use crate::portapapeles::Formato;
 use crate::resumen::{caracteres, clasificar, medida_dib, medida_png, rutas};
-
-const TOPE_DE_ITEMS: i64 = 1000;
-const TOPE_DE_BYTES: i64 = 512 * 1024 * 1024;
-const ESPERA_SI_ESTA_OCUPADA: Duration = Duration::from_secs(5);
-const TOPE_DE_CARACTERES: usize = 10_000;
-const VISIBLE_EN_RESUMEN: usize = 40;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tipo {
@@ -237,7 +233,10 @@ impl Historial {
     }
 
     pub fn purgar_borrados(&self) -> Result<()> {
-        self.conexion.execute(PURGAR_BORRADOS, []).map(|_| ())
+        if self.conexion.execute(PURGAR_BORRADOS, [])? > 0 {
+            self.vaciar_el_diario();
+        }
+        Ok(())
     }
 
     pub fn borrables(&self) -> Result<Borrables> {
@@ -250,10 +249,16 @@ impl Historial {
     pub fn borrar_historial(&self) -> Result<usize> {
         let borrados = self.conexion.execute(BORRAR_A_LA_VISTA, [])?;
         self.conexion.execute(BORRAR_NO_FIJADOS, [])?;
-        if let Err(error) = self.conexion.query_row(VACIAR_EL_DIARIO, [], |_| Ok(())) {
-            println!("no se pudo vaciar el diario del historial: {error}");
-        }
+        self.vaciar_el_diario();
         Ok(borrados)
+    }
+
+    fn vaciar_el_diario(&self) {
+        match self.conexion.query_row(VACIAR_EL_DIARIO, [], |fila| fila.get::<_, i64>(0)) {
+            Ok(0) => {}
+            Ok(ocupado) => println!("el diario del historial quedó ocupado al vaciarlo ({ocupado})"),
+            Err(error) => println!("no se pudo vaciar el diario del historial: {error}"),
+        }
     }
 
     pub fn guardar(
@@ -319,6 +324,11 @@ impl Historial {
 
     pub fn tocar(&self, id: i64) -> Result<()> {
         self.conexion.execute(TOCAR, params![id, ahora_ms()]).map(|_| ())
+    }
+
+    pub fn tocar_si_existe(&self, formatos: &[Formato]) -> Result<bool> {
+        let huella = huella(formatos);
+        Ok(self.conexion.execute(TOCAR_HUELLA, params![huella, ahora_ms()])? > 0)
     }
 
     pub fn guardar_miniatura(&self, id: i64, miniatura: &Miniatura) -> Result<()> {
