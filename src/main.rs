@@ -1,17 +1,22 @@
 mod constantes;
+mod cursor_de_texto;
 mod eventos;
+mod guion;
 mod historial;
+mod miniaturas;
 mod nucleo;
+mod origen;
 mod panel;
 mod portapapeles;
 mod resumen;
 mod teclado;
+mod tema;
+mod textos;
 mod ventana;
 
-use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use gpui_kit::component::Theme;
 use gpui_kit::{
     App, AppContext as _, Bounds, Window, WindowBounds, WindowKind, WindowOptions, point, px, size,
 };
@@ -19,17 +24,59 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::HWND;
 
 use constantes::{ALTO_DEL_PANEL, ANCHO_DEL_PANEL};
-use historial::Historial;
-use panel::Panel;
+use panel::{Entorno, Inicio, Panel, Windows};
 
 const CARPETA: &str = "better-clipboard";
 const ARCHIVO: &str = "historial.db";
+const ENV_DATOS: &str = "BETTER_CLIPBOARD_DATOS";
 
-fn ruta_del_historial() -> Result<PathBuf, Box<dyn Error>> {
-    let base = std::env::var_os("LOCALAPPDATA").ok_or("falta la variable LOCALAPPDATA")?;
-    let carpeta = PathBuf::from(base).join(CARPETA);
-    std::fs::create_dir_all(&carpeta)?;
-    Ok(carpeta.join(ARCHIVO))
+fn resolver_ruta(ruta: &Path) -> PathBuf {
+    if let Ok(canonica) = std::fs::canonicalize(ruta) {
+        return canonica;
+    }
+    if let (Some(padre), Some(nombre)) = (ruta.parent(), ruta.file_name())
+        && let Ok(canonica) = std::fs::canonicalize(padre)
+    {
+        return canonica.join(nombre);
+    }
+    ruta.to_path_buf()
+}
+
+fn normalizar_ruta(ruta: &Path) -> String {
+    let texto = resolver_ruta(ruta).to_string_lossy().to_lowercase();
+    texto.trim_start_matches(r"\\?\").trim_end_matches(['\\', '/']).replace('/', "\\")
+}
+
+pub(crate) fn carpeta_real() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from);
+    base.join(CARPETA)
+}
+
+pub(crate) fn es_ruta_real(ruta: &Path) -> bool {
+    let real = normalizar_ruta(&carpeta_real());
+    let objetivo = normalizar_ruta(ruta);
+    objetivo == real || objetivo.starts_with(&format!("{real}\\"))
+}
+
+fn ruta_del_historial(en_guion: bool) -> Option<PathBuf> {
+    let configurada =
+        std::env::var_os(ENV_DATOS).filter(|valor| !valor.is_empty()).map(PathBuf::from);
+    let carpeta = if en_guion {
+        let elegida = configurada.unwrap_or_else(|| {
+            std::env::temp_dir().join(format!("{CARPETA}-guion-{}", std::process::id()))
+        });
+        if es_ruta_real(&elegida) {
+            println!("guion: no se puede usar la carpeta del historial real");
+            return None;
+        }
+        elegida
+    } else {
+        configurada.unwrap_or_else(carpeta_real)
+    };
+    if let Err(error) = std::fs::create_dir_all(&carpeta) {
+        println!("no se pudo crear la carpeta del historial: {error}");
+    }
+    Some(carpeta.join(ARCHIVO))
 }
 
 fn adoptar_ventana(window: &Window) {
@@ -54,28 +101,71 @@ fn opciones_del_panel() -> WindowOptions {
     }
 }
 
-fn abrir_panel(historial: Historial, eventos: async_channel::Receiver<eventos::Evento>, cx: &mut App) {
+fn abrir_panel(
+    ruta: PathBuf,
+    eventos: async_channel::Receiver<eventos::Evento>,
+    archivo_guion: Option<PathBuf>,
+    cx: &mut App,
+) {
     gpui_kit::init(cx);
-    Theme::sync_system_appearance(None, cx);
+    tema::instalar(cx);
+    let en_guion = archivo_guion.is_some();
+    let entorno: Rc<dyn Entorno> = if en_guion {
+        Rc::new(guion::EntornoGuion)
+    } else {
+        Rc::new(Windows)
+    };
+    let ruta_panel = ruta.clone();
     let abierto = gpui_kit::open_window(opciones_del_panel(), cx, |window, cx| {
         adoptar_ventana(window);
-        cx.new(|cx| Panel::new(historial, eventos, cx))
+        if en_guion {
+            guion::ocultar_de_la_barra(window);
+        }
+        tema::seguir_al_sistema(window, cx);
+        cx.new(|cx| Panel::new(Inicio { ruta: ruta_panel, eventos, entorno }, window, cx))
     });
-    if let Err(error) = abierto {
-        println!("no se pudo abrir el panel: {error}");
-        cx.quit();
+    match abierto {
+        Ok((ventana_gpui, panel)) => {
+            if let Some(archivo) = archivo_guion {
+                cx.spawn(async move |cx| {
+                    let parametros = guion::Parametros { archivo, ruta_db: ruta, ventana_gpui, panel };
+                    guion::correr(parametros, cx).await;
+                })
+                .detach();
+            }
+        }
+        Err(error) => {
+            println!("no se pudo abrir el panel: {error}");
+            cx.quit();
+        }
     }
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let ruta = ruta_del_historial()?;
+fn argumento_guion() -> Option<PathBuf> {
+    let mut argumentos = std::env::args_os().skip(1);
+    while let Some(argumento) = argumentos.next() {
+        if argumento == "--guion" {
+            return argumentos.next().map(PathBuf::from);
+        }
+    }
+    None
+}
+
+fn main() -> windows::core::Result<()> {
+    let archivo_guion = argumento_guion();
+    let Some(ruta) = ruta_del_historial(archivo_guion.is_some()) else {
+        return Ok(());
+    };
     let eventos = eventos::receptor();
-    nucleo::lanzar(ruta.clone())?;
-    teclado::instalar_ganchos()?;
-    let historial = Historial::abrir(&ruta)?;
-    println!("escuchando el portapapeles; Win+V abre el panel; Ctrl+C cierra");
+    if archivo_guion.is_some() {
+        ventana::trabajar_fuera_de_pantalla();
+    } else {
+        nucleo::lanzar(ruta.clone());
+        teclado::instalar_ganchos()?;
+        println!("escuchando el portapapeles; Win+V abre el panel");
+    }
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
-        .run(move |cx| abrir_panel(historial, eventos, cx));
+        .with_assets(tema::Recursos)
+        .run(move |cx| abrir_panel(ruta, eventos, archivo_guion, cx));
     Ok(())
 }

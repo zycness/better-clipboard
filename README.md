@@ -4,51 +4,68 @@ Reemplazo del panel de portapapeles de Windows (`Win+V`), escrito en Rust con GP
 
 Guarda todo lo que copiás en un historial que sobrevive a reinicios y lo pega en la app que estés usando, sin sacarle el foco.
 
-> Está en desarrollo. El núcleo funciona; el panel es provisorio y el diseño final está en [`design/panel.md`](design/panel.md).
+El diseño implementado del panel está documentado en [`design/panel.md`](design/panel.md).
 
 ## Qué hace hoy
 
-- Registra cada copia con todos sus formatos: texto, HTML, RTF, imágenes y archivos.
-- Guarda el historial en disco, hasta 1000 ítems o 512 MB. Las imágenes se comprimen.
-- No guarda lo que los gestores de contraseñas marcan como privado.
-- `Win+V` abre un panel con los 50 ítems más recientes, junto al cursor.
-- El panel no toma el foco: lo que pegás cae en la app donde estabas.
+- Registra cada copia con todos sus formatos: texto, HTML, RTF, imágenes y archivos, junto con la app de origen y la hora de último uso.
+- Guarda el historial en disco (SQLite), hasta 1000 ítems o 512 MB. Las imágenes se comprimen y generan miniaturas en segundo plano.
+- No guarda lo que los gestores de contraseñas marcan como privado ni copias mayores a 64 MB, y avisa arriba de la lista cuando la última copia no se guardó.
+- `Win+V` abre el panel junto al cursor de texto o del mouse, en tema claro u oscuro según Windows, sin sacar el foco de la app donde estás.
+- Permite buscar escribiendo directo (sin tildes, sobre texto, nombres de archivo y app de origen), filtrar por `Todo`, `Fijados`, `Texto`, `Imágenes` y `Archivos`, ver un ítem entero, fijar ítems sin que se poden ni se borren al limpiar el historial, pegar sin formato y borrar con deshacer.
 
 ## Teclas
 
 | Tecla | Acción |
 | --- | --- |
 | `Win+V` | Abre o cierra el panel |
-| `↑` `↓` | Cambia el ítem seleccionado |
+| `↑` `↓` `RePág` `AvPág` `Inicio` `Fin` | Recorre la lista o el contenido en Ver |
 | `Enter` | Pega el ítem seleccionado |
-| `Esc` | Cierra el panel |
+| `Shift+Enter` | Pega solo texto plano (cuando el ítem tiene formato) |
+| `Ctrl+1` a `Ctrl+9` | Pega directo uno de los ítems a la vista |
+| `→` / `←` | Abre o vuelve de la vista completa (`Ver`) |
+| `Tab` / `Shift+Tab` | Cambia de filtro |
+| `Ctrl+P` | Fija o suelta el ítem seleccionado |
+| `Supr` / `Ctrl+Z` | Borra el ítem seleccionado / deshace el último borrado |
+| `Ctrl+Shift+Supr` | Abre la confirmación para borrar el historial no fijado |
+| `Menú` / `Shift+F10` | Abre el menú de acciones de la fila |
+| `Esc` | Cierra el diálogo/menú, vuelve de Ver, limpia la búsqueda o cierra el panel |
 
-También se puede pegar con un clic sobre el ítem y cerrar con un clic fuera del panel.
+También se puede pegar con clic, abrir los menús con el mouse y cerrar el panel haciendo clic afuera.
 
 ## Cómo compilarlo
 
 Hace falta Windows 10 u 11, [Rust](https://rustup.rs) y las herramientas de compilación de Visual Studio con C++. La versión de Rust la fija `rust-toolchain.toml` y `rustup` la instala sola.
 
 ```powershell
-cargo build --release
+cargo build --release --locked
 ```
 
 El ejecutable queda en `target\release\better-clipboard.exe`. La primera compilación tarda unos minutos.
 
 ## Cómo usarlo
 
-Abrí el ejecutable desde una consola y dejalo corriendo. `Ctrl+C` lo cierra.
+Abrí el ejecutable desde una consola y dejalo corriendo. Se cierra desde el menú `…` del panel (`Cerrar better-clipboard`) o con `Ctrl+C`.
 
-El historial se guarda en `%LOCALAPPDATA%\better-clipboard\historial.db`. Para empezar de cero, cerrá la app y borrá esa carpeta.
+El historial se guarda en `%LOCALAPPDATA%\better-clipboard\historial.db` (se puede apuntar a otra carpeta con `BETTER_CLIPBOARD_DATOS`). Para empezar de cero, cerrá la app y borrá esa carpeta.
 
-## Lo que todavía falta
+## Qué falta y qué sigue sin probar en Windows real
 
-- Búsqueda, miniaturas, ítems fijados y borrado desde el panel.
+### Pendientes conocidos
+
 - Arrancar con Windows, ícono en la bandeja e instalador.
 - Pegar en apps abiertas como administrador.
-- El panel provisorio corta el texto largo sin puntos suspensivos.
+- Composición de teclas muertas (`´`, `^`, `¨`) y pares sustitutos (`VK_PACKET`) en la búsqueda.
 
-Solo se probó en Windows 11.
+### Sin verificar todavía en escritorio real de Windows
+
+El panel completo se verificó con pruebas sin ventana (teclado, búsqueda, migración, fijados y borrado) y con capturas fuera de pantalla en claro y oscuro (`--guion`). Todavía falta correr la prueba de integración real en Windows para:
+
+- Ganchos globales reales de teclado, mouse y foco entre aplicaciones.
+- Captura real del portapapeles (`CF_DIBV5`, HTML, archivos, texto) y lectura de app de origen (`GetFileVersionInfoW`).
+- Pegado real en una app destino (`Ctrl+V`, `Shift+Enter`, `Ctrl+1` a `9`) y aborto si cambia la ventana activa.
+- Detección de posición del cursor de texto vía UI Automation y reubicación cerca del borde inferior.
+- Escalas DPI distintas de 100 % y monitores con DPI mixto.
 
 ## Licencia
 
