@@ -7,7 +7,7 @@ use gpui_kit::{
     Window, div,
 };
 
-use super::{AccionDeVacio, Panel, Pantalla};
+use super::{AccionDeVacio, FalloEnPie, Panel, Pantalla};
 use crate::historial::Tipo;
 use crate::textos;
 
@@ -72,8 +72,12 @@ impl Panel {
         accion(tecla, textos::PIE_DESHACER, cx, cx.listener(|panel, _, _, cx| panel.deshacer(cx)))
     }
 
-    fn pie_de_fallo(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn pie_de_fallo(&self, fallo: FalloEnPie, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let tema = cx.theme();
+        let texto = match fallo {
+            FalloEnPie::Pegar => textos::NO_SE_PUDO_PEGAR,
+            FalloEnPie::BorrarHistorial => textos::NO_SE_PUDO_BORRAR_HISTORIAL,
+        };
         vec![
             h_flex()
                 .flex_1()
@@ -81,7 +85,7 @@ impl Panel {
                 .pl_2()
                 .gap_1()
                 .child(Icon::new(IconName::CircleAlert).size_3p5().flex_shrink_0().text_color(tema.danger))
-                .child(div().flex_1().min_w_0().truncate().text_xs().child(textos::NO_SE_PUDO_PEGAR))
+                .child(div().flex_1().min_w_0().truncate().text_xs().child(texto))
                 .into_any_element(),
             Button::new(textos::PIE_REINTENTAR)
                 .ghost()
@@ -91,7 +95,7 @@ impl Panel {
                 .accessibility_label(textos::PIE_REINTENTAR)
                 .child(Kbd::label(textos::TECLA_ENTER))
                 .child(verbo(textos::PIE_REINTENTAR, cx))
-                .on_click(cx.listener(|panel, _, _, cx| panel.pegar_elegida(false, cx)))
+                .on_click(cx.listener(move |panel, _, _, cx| panel.reintentar_fallo(fallo, cx)))
                 .into_any_element(),
         ]
     }
@@ -170,8 +174,8 @@ impl Panel {
     pub(super) fn render_pie(&self, pantalla: Pantalla, cx: &mut Context<Self>) -> Option<Div> {
         let acciones = if pantalla == Pantalla::Ilegible {
             self.pie_de_vacio(cx)
-        } else if self.fallo_al_pegar {
-            self.pie_de_fallo(cx)
+        } else if let Some(fallo) = self.fallo {
+            self.pie_de_fallo(fallo, cx)
         } else if self.ctrl && self.ver.is_none() && pantalla == Pantalla::Lista {
             self.pie_con_ctrl(cx)
         } else if self.recien_borrado.is_some() {

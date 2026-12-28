@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use rusqlite::types::Type;
-use rusqlite::{Connection, Error, Result, Row, TransactionBehavior, params};
+use rusqlite::{Connection, Error, OptionalExtension, Result, Row, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
 use super::busqueda::buscable;
@@ -24,7 +24,7 @@ const BYTES_DE_MASCARAS: u32 = 12;
 const BYTES_POR_COLOR: u32 = 4;
 
 const LEER_VERSION: &str = "PRAGMA user_version";
-const A_VERSION_1: &str = "
+const TABLAS_V1: &str = "
     CREATE TABLE IF NOT EXISTS items (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         huella BLOB NOT NULL UNIQUE,
@@ -40,8 +40,11 @@ const A_VERSION_1: &str = "
         datos BLOB NOT NULL,
         PRIMARY KEY (item, orden)
     );
-    ALTER TABLE formatos ADD COLUMN comprimido INTEGER NOT NULL DEFAULT 0;
 ";
+const TIENE_COMPRIMIDO: &str =
+    "SELECT 1 FROM pragma_table_info('formatos') WHERE name = 'comprimido'";
+const AGREGAR_COMPRIMIDO: &str =
+    "ALTER TABLE formatos ADD COLUMN comprimido INTEGER NOT NULL DEFAULT 0";
 const A_VERSION_2: &str = "
     ALTER TABLE items ADD COLUMN usado_ms INTEGER;
     ALTER TABLE items ADD COLUMN app TEXT;
@@ -125,7 +128,12 @@ pub(super) fn migrar(conexion: &mut Connection) -> Result<()> {
     let transaccion = conexion.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i64 = transaccion.query_row(LEER_VERSION, [], |fila| fila.get(0))?;
     if version < 1 {
-        transaccion.execute_batch(A_VERSION_1)?;
+        transaccion.execute_batch(TABLAS_V1)?;
+        let existe: Option<i64> =
+            transaccion.query_row(TIENE_COMPRIMIDO, [], |fila| fila.get(0)).optional()?;
+        if existe.is_none() {
+            transaccion.execute_batch(AGREGAR_COMPRIMIDO)?;
+        }
     }
     if version < VERSION_DEL_ESQUEMA {
         transaccion.execute_batch(A_VERSION_2)?;

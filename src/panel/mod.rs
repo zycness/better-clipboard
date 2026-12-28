@@ -16,7 +16,7 @@ use gpui_kit::{
 use crate::eventos::{Evento, MotivoSinGuardar};
 use crate::historial::{Ficha, Filtro, Historial, Tipo};
 use crate::textos::Reloj;
-use crate::{nucleo, ventana};
+use crate::{nucleo, teclado, ventana};
 
 mod acciones;
 mod fila;
@@ -93,6 +93,12 @@ enum Pantalla {
     Lista,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FalloEnPie {
+    Pegar,
+    BorrarHistorial,
+}
+
 #[derive(Clone, Copy)]
 enum AccionDeVacio {
     BuscarEnTodo,
@@ -141,7 +147,7 @@ pub struct Panel {
     ver: Option<Ver>,
     menu: Option<MenuAbierto>,
     aviso_de_copia: Option<MotivoSinGuardar>,
-    fallo_al_pegar: bool,
+    fallo: Option<FalloEnPie>,
     recien_borrado: Option<Task<()>>,
     raton: Raton,
     bajo_el_mouse: Option<i64>,
@@ -206,7 +212,7 @@ impl Panel {
             ver: None,
             menu: None,
             aviso_de_copia: None,
-            fallo_al_pegar: false,
+            fallo: None,
             recien_borrado: None,
             raton: Raton::Quieto(None),
             bajo_el_mouse: None,
@@ -238,7 +244,10 @@ impl Panel {
                 self.miniaturas.remove(&id);
             }
             Evento::CopiaSinGuardar(motivo) => self.aviso_de_copia = Some(motivo),
-            Evento::FalloAlPegar => self.fallo_al_pegar = true,
+            Evento::FalloAlPegar => {
+                self.fallo = Some(FalloEnPie::Pegar);
+                teclado::seguir_abierto();
+            }
             _ => return,
         }
         cx.notify();
@@ -263,7 +272,7 @@ impl Panel {
         self.filtro = Filtro::Todo;
         self.busqueda.clear();
         self.ctrl = false;
-        self.fallo_al_pegar = false;
+        self.fallo = None;
         self.recien_borrado = None;
         self.deslizamiento = None;
         self.raton = Raton::Quieto(None);
@@ -271,6 +280,10 @@ impl Panel {
         self.reloj = Reloj::ahora();
         self.recargar();
         self.al_principio();
+        ventana::marcar_cierre(ventana::CierrePorTecla {
+            escape: true,
+            enter: self.pantalla() == Pantalla::Lista,
+        });
         self.minutero = Some(cx.spawn(async move |panel, cx| {
             loop {
                 cx.background_executor().timer(PASO_DEL_RELOJ).await;
@@ -305,6 +318,7 @@ impl Panel {
         self.ctrl = false;
         self.bajo_el_mouse = None;
         self.foco.focus(window, cx);
+        ventana::marcar_cierre(ventana::CierrePorTecla::default());
         self.entorno.ocultar();
         cx.notify();
     }
@@ -339,6 +353,13 @@ impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.seguir_la_letra_base(window);
         let pantalla = self.pantalla();
+        let en_capa_alta = window.has_active_dialog(cx) || self.hay_menu();
+        ventana::marcar_cierre(ventana::CierrePorTecla {
+            escape: !en_capa_alta && self.ver.is_none(),
+            enter: !en_capa_alta
+                && self.fallo.is_none()
+                && (self.ver.is_some() || pantalla == Pantalla::Lista),
+        });
         let contenido = if self.ver.is_some() {
             self.render_ver(window, cx)
         } else {

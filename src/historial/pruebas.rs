@@ -111,6 +111,41 @@ fn migracion_v1_a_v2_clasifica_y_construye_busqueda() {
 }
 
 #[test]
+fn migracion_v0_con_comprimido_ya_creado_abre_y_migra() {
+    let ruta = ruta_temporal("mig-v0-comprimido");
+    {
+        let conexion = Connection::open(&ruta).expect("abrir v0");
+        conexion
+            .execute_batch(
+                "CREATE TABLE items (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    huella BLOB NOT NULL UNIQUE,
+                    usado INTEGER NOT NULL,
+                    bytes INTEGER NOT NULL,
+                    resumen TEXT NOT NULL
+                );
+                CREATE TABLE formatos (
+                    item INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+                    orden INTEGER NOT NULL,
+                    nombre TEXT NOT NULL,
+                    datos BLOB NOT NULL,
+                    comprimido INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (item, orden)
+                );",
+            )
+            .expect("crear esquema v0 con comprimido");
+        insertar_v1(&conexion, 1, "Texto viejo", &[(FORMATO_TEXTO, utf16("Texto viejo"))]);
+    }
+
+    let historial = Historial::abrir(&ruta).expect("migrar desde v0 con comprimido");
+    let fichas = historial.listar(Filtro::Todo, "").expect("listar");
+    assert_eq!(fichas.len(), 1);
+    assert_eq!(fichas[0].resumen, "Texto viejo");
+
+    let _ = std::fs::remove_dir_all(ruta.parent().expect("carpeta"));
+}
+
+#[test]
 fn busqueda_sin_tildes_palabras_y_fragmento() {
     let ruta = ruta_temporal("busqueda");
     let mut historial = Historial::abrir(&ruta).expect("abrir");

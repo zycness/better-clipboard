@@ -27,8 +27,16 @@ struct Marco {
     abajo: i32,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct CierrePorTecla {
+    pub escape: bool,
+    pub enter: bool,
+}
+
 static PANEL: AtomicIsize = AtomicIsize::new(0);
 static VISIBLE: AtomicBool = AtomicBool::new(false);
+static ESCAPE_CIERRA: AtomicBool = AtomicBool::new(false);
+static ENTER_CIERRA: AtomicBool = AtomicBool::new(false);
 static FUERA_DE_PANTALLA: AtomicBool = AtomicBool::new(false);
 static PROCESO_ORIGINAL: AtomicIsize = AtomicIsize::new(0);
 
@@ -71,6 +79,18 @@ pub fn adoptar(ventana: HWND) {
 
 pub fn visible() -> bool {
     VISIBLE.load(Ordering::Relaxed)
+}
+
+pub fn marcar_cierre(cierre: CierrePorTecla) {
+    ESCAPE_CIERRA.store(cierre.escape, Ordering::Relaxed);
+    ENTER_CIERRA.store(cierre.enter, Ordering::Relaxed);
+}
+
+pub fn cierre_por_tecla() -> CierrePorTecla {
+    CierrePorTecla {
+        escape: ESCAPE_CIERRA.load(Ordering::Relaxed),
+        enter: ENTER_CIERRA.load(Ordering::Relaxed),
+    }
 }
 
 fn borde() -> Option<RECT> {

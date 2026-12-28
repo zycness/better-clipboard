@@ -162,6 +162,16 @@ fn sembrar_ilegible(ruta: &Path) {
     let _ = std::fs::write(ruta, b"no es una base sqlite");
 }
 
+fn sembrar_fallo_borrar(ruta: &Path) {
+    sembrar_diario(ruta, true);
+    if let Ok(conexion) = Connection::open(ruta) {
+        let _ = conexion.execute_batch(
+            "CREATE TRIGGER impedir_borrado BEFORE DELETE ON items \
+             BEGIN SELECT RAISE(ABORT, 'bloqueado'); END;",
+        );
+    }
+}
+
 type Escenario = (&'static str, fn(&Path));
 
 pub(super) fn sembrar(ruta: &Path, escenario: &str) {
@@ -169,13 +179,14 @@ pub(super) fn sembrar(ruta: &Path, escenario: &str) {
         println!("guion: se negó a tocar el historial real");
         return;
     }
-    const ESCENARIOS: [Escenario; 6] = [
+    const ESCENARIOS: [Escenario; 7] = [
         ("vacio", limpiar),
         ("diario", |ruta| sembrar_diario(ruta, true)),
         ("sin_fijados", |ruta| sembrar_diario(ruta, false)),
         ("solo_texto", sembrar_solo_texto),
         ("faltan_datos", sembrar_faltan_datos),
         ("ilegible", sembrar_ilegible),
+        ("fallo_borrar", sembrar_fallo_borrar),
     ];
     if let Some((_, ejecutar)) = ESCENARIOS.iter().find(|(clave, _)| *clave == escenario) {
         ejecutar(ruta);

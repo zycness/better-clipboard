@@ -4,8 +4,8 @@ use std::time::Instant;
 use gpui_kit::{App, Context, Image, ImageFormat, ImageSource, Pixels, Point, ScrollStrategy};
 
 use super::{
-    AccionDeVacio, DURACION_DEL_AVISO_DE_BORRADO, Deslizamiento, MiniaturaCargada, Panel, Pantalla,
-    RELLENO_SOBRE_LA_LISTA, Raton, abrir_historial,
+    AccionDeVacio, DURACION_DEL_AVISO_DE_BORRADO, Deslizamiento, FalloEnPie, MiniaturaCargada,
+    Panel, Pantalla, RELLENO_SOBRE_LA_LISTA, Raton, abrir_historial,
 };
 use crate::historial::{Ficha, Filtro};
 
@@ -145,9 +145,16 @@ impl Panel {
     }
 
     pub(super) fn pegar(&mut self, id: i64, sin_formato: bool, cx: &mut Context<Self>) {
-        self.fallo_al_pegar = false;
+        self.fallo = None;
         self.entorno.pedir_pegado(id, sin_formato);
         cx.notify();
+    }
+
+    pub(super) fn reintentar_fallo(&mut self, fallo: FalloEnPie, cx: &mut Context<Self>) {
+        match fallo {
+            FalloEnPie::Pegar => self.pegar_elegida(false, cx),
+            FalloEnPie::BorrarHistorial => self.borrar_historial(cx),
+        }
     }
 
     pub(super) fn pegar_elegida(&mut self, sin_formato: bool, cx: &mut Context<Self>) {
@@ -246,7 +253,11 @@ impl Panel {
         };
         if let Err(error) = historial.borrar_historial() {
             println!("no se pudo borrar el historial: {error}");
+            self.fallo = Some(FalloEnPie::BorrarHistorial);
+            cx.notify();
+            return;
         }
+        self.fallo = None;
         self.aviso_de_copia = None;
         self.recien_borrado = None;
         self.deslizamiento = None;

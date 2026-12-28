@@ -43,6 +43,7 @@ pub const PIE_VER_TODO: &str = "ver todo";
 
 pub const ITEM_BORRADO: &str = "Ítem borrado";
 pub const NO_SE_PUDO_PEGAR: &str = "Otra app está usando el portapapeles";
+pub const NO_SE_PUDO_BORRAR_HISTORIAL: &str = "No se pudo borrar el historial";
 
 pub const PRIMERA_VEZ: &str = "Todavía no copiaste nada";
 pub const PRIMERA_VEZ_AYUDA: &str =

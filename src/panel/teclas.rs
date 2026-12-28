@@ -2,7 +2,7 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::{Context, Window};
 
 use super::ver::Salto;
-use super::{Panel, Pantalla, Paso, Reenvio};
+use super::{FalloEnPie, Panel, Pantalla, Paso, Reenvio};
 use crate::eventos::Tecla;
 
 const TECLA_DE_CONFIRMAR: &str = "enter";
@@ -195,7 +195,13 @@ impl Panel {
     }
 
     fn tecla_en_la_lista(&mut self, tecla: Tecla, window: &mut Window, cx: &mut Context<Self>) {
-        self.atender_fallo(cx);
+        let fallo = self.atender_fallo(cx);
+        if matches!(tecla, Tecla::Enter { sin_formato: false })
+            && fallo == Some(FalloEnPie::BorrarHistorial)
+        {
+            self.borrar_historial(cx);
+            return;
+        }
         if self.tecla_global_de_lista(&tecla, window, cx) {
             return;
         }
@@ -208,10 +214,12 @@ impl Panel {
         self.tecla_de_item(tecla, window, cx);
     }
 
-    fn atender_fallo(&mut self, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.fallo_al_pegar) {
+    fn atender_fallo(&mut self, cx: &mut Context<Self>) -> Option<FalloEnPie> {
+        let fallo = self.fallo.take();
+        if fallo.is_some() {
             cx.notify();
         }
+        fallo
     }
 
     fn elegir(&mut self, posicion: usize, cx: &mut Context<Self>) {

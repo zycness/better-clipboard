@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
+
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardLayout, ToUnicodeEx, VIRTUAL_KEY, VK_1, VK_9, VK_APPS, VK_BACK, VK_CAPITAL,
     VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F10, VK_HOME, VK_LCONTROL, VK_LEFT,
@@ -8,8 +10,45 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowThreadProcessId, KBDLLHOOKSTRUCT,
 };
 
+use super::estado::{aplicar_tecla_muerta, ensamblar_utf16, recibir_tecla_muerta};
 use super::{apretada, ctrl_real, encendida, win_apretada};
 use crate::eventos::Tecla;
+
+static TECLA_MUERTA: AtomicU32 = AtomicU32::new(0);
+static SUSTITUTO_ALTO: AtomicU16 = AtomicU16::new(0);
+
+pub(super) fn limpiar_composicion() {
+    TECLA_MUERTA.store(0, Ordering::Relaxed);
+    SUSTITUTO_ALTO.store(0, Ordering::Relaxed);
+}
+
+fn cargar_muerta() -> Option<char> {
+    let codigo = TECLA_MUERTA.load(Ordering::Relaxed);
+    (codigo != 0).then(|| char::from_u32(codigo)).flatten()
+}
+
+fn guardar_muerta(muerta: Option<char>) {
+    TECLA_MUERTA.store(muerta.map_or(0, u32::from), Ordering::Relaxed);
+}
+
+fn con_tecla_muerta(texto: String) -> Destino {
+    let (siguiente, compuesto) = aplicar_tecla_muerta(cargar_muerta(), texto);
+    guardar_muerta(siguiente);
+    Destino::Emite(Tecla::Texto(compuesto))
+}
+
+fn paquete_unicode(unidad: u16) -> Destino {
+    let previa = match SUSTITUTO_ALTO.load(Ordering::Relaxed) {
+        0 => None,
+        alta => Some(alta),
+    };
+    let (siguiente, letra) = ensamblar_utf16(previa, unidad);
+    SUSTITUTO_ALTO.store(siguiente.unwrap_or(0), Ordering::Relaxed);
+    match letra {
+        Some(letra) => con_tecla_muerta(letra.to_string()),
+        None => Destino::Traga,
+    }
+}
 
 const SIN_ALTERAR_EL_TECLADO: u32 = 1 << 2;
 const APRETADA: u8 = 0x80;
@@ -76,12 +115,18 @@ fn escrito(tecla: &KBDLLHOOKSTRUCT) -> Destino {
         )
     };
     if cantidad < 0 {
-        return Destino::Traga;
+        let Some(muerta) = char::from_u32(u32::from(letras[0])).filter(|letra| !letra.is_control())
+        else {
+            return Destino::Traga;
+        };
+        let (siguiente, emitida) = recibir_tecla_muerta(cargar_muerta(), muerta);
+        guardar_muerta(siguiente);
+        return emitida.map_or(Destino::Traga, |texto| Destino::Emite(Tecla::Texto(texto)));
     }
     let traducidas = &letras[..(cantidad as usize).min(letras.len())];
     let texto: String =
         String::from_utf16_lossy(traducidas).chars().filter(|letra| !letra.is_control()).collect();
-    if texto.is_empty() { Destino::Pasa } else { Destino::Emite(Tecla::Texto(texto)) }
+    if texto.is_empty() { Destino::Pasa } else { con_tecla_muerta(texto) }
 }
 
 fn tecla_especial(codigo: VIRTUAL_KEY, shift: bool) -> Option<Tecla> {
@@ -99,15 +144,18 @@ fn tecla_especial(codigo: VIRTUAL_KEY, shift: bool) -> Option<Tecla> {
 
 fn destino_sin_ctrl(tecla: &KBDLLHOOKSTRUCT, codigo: VIRTUAL_KEY, mods: Modificadores) -> Destino {
     if let Some((_, crear)) = FLECHAS.iter().find(|(clave, _)| *clave == codigo) {
+        limpiar_composicion();
         return Destino::Emite(crear());
     }
     if let Some(especial) = tecla_especial(codigo, mods.shift) {
+        limpiar_composicion();
         return Destino::Emite(especial);
     }
     if mods.control { Destino::Pasa } else { escrito(tecla) }
 }
 
 fn destino_con_ctrl(codigo: VIRTUAL_KEY, shift: bool) -> Destino {
+    limpiar_composicion();
     match codigo {
         VK_RETURN => Destino::Traga,
         VK_BACK => Destino::Emite(Tecla::VaciarBusqueda),
@@ -126,10 +174,9 @@ pub(super) fn destino(tecla: &KBDLLHOOKSTRUCT) -> Destino {
         return Destino::Pasa;
     }
     if codigo == VK_PACKET {
-        return char::from_u32(tecla.scanCode)
-            .filter(|letra| !letra.is_control())
-            .map_or(Destino::Traga, |letra| Destino::Emite(Tecla::Texto(letra.to_string())));
+        return paquete_unicode(tecla.scanCode as u16);
     }
+    SUSTITUTO_ALTO.store(0, Ordering::Relaxed);
     let mods = Modificadores { shift: apretada(VK_SHIFT), control: apretada(VK_CONTROL) };
     if apretada(VK_MENU) {
         return if mods.control { escrito(tecla) } else { Destino::Pasa };
