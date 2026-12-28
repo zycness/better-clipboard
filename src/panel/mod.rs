@@ -16,7 +16,7 @@ use gpui_kit::{
 use crate::eventos::{Evento, MotivoSinGuardar};
 use crate::historial::{Ficha, Filtro, Historial, Tipo};
 use crate::textos::Reloj;
-use crate::{nucleo, teclado, ventana};
+use crate::{nucleo, registro, teclado, ventana};
 
 mod acciones;
 mod fila;
@@ -163,7 +163,7 @@ pub struct Panel {
 
 fn abrir_historial(ruta: &Path) -> Option<Historial> {
     Historial::abrir(ruta)
-        .inspect_err(|error| println!("no se pudo abrir el historial: {error}"))
+        .inspect_err(|error| registro::anotar(format!("no se pudo abrir el historial: {error}")))
         .ok()
 }
 
@@ -328,7 +328,7 @@ impl Panel {
         if let Some(historial) = &self.historial
             && let Err(error) = historial.purgar_borrados()
         {
-            println!("no se pudieron purgar los borrados: {error}");
+            registro::anotar(format!("no se pudieron purgar los borrados: {error}"));
         }
         self.soltar_miniaturas(cx);
         self.minutero = None;

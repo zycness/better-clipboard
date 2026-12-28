@@ -8,6 +8,7 @@ use image::ImageFormat;
 
 use crate::eventos::{Evento, emitir};
 use crate::historial::{Codificacion, Historial, Miniatura, Vista};
+use crate::registro;
 
 const ANCHO_MAXIMO: u32 = 168;
 const ALTO_MAXIMO: u32 = 96;
@@ -37,14 +38,16 @@ fn atender(ruta: PathBuf, pedidos: Receiver<i64>) {
     for id in pedidos {
         if historial.is_none() {
             historial = Historial::abrir(&ruta)
-                .inspect_err(|error| println!("las miniaturas no pudieron abrir el historial: {error}"))
+                .inspect_err(|error| {
+                    registro::anotar(format!("las miniaturas no pudieron abrir el historial: {error}"));
+                })
                 .ok();
         }
         let Some(abierto) = &historial else {
             continue;
         };
         if let Err(error) = generar(abierto, id) {
-            println!("no se pudo generar la miniatura del ítem {id}: {error}");
+            registro::anotar(format!("no se pudo generar la miniatura del ítem {id}: {error}"));
         }
     }
 }

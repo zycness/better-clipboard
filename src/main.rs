@@ -1,13 +1,17 @@
+#![windows_subsystem = "windows"]
+
 mod constantes;
 mod cursor_de_texto;
 mod eventos;
 mod guion;
 mod historial;
+mod instancia;
 mod miniaturas;
 mod nucleo;
 mod origen;
 mod panel;
 mod portapapeles;
+mod registro;
 mod resumen;
 mod teclado;
 mod tema;
@@ -74,7 +78,10 @@ fn ruta_del_historial(en_guion: bool) -> Option<PathBuf> {
         configurada.unwrap_or_else(carpeta_real)
     };
     if let Err(error) = std::fs::create_dir_all(&carpeta) {
-        println!("no se pudo crear la carpeta del historial: {error}");
+        registro::iniciar(&carpeta);
+        registro::anotar(format!("no se pudo crear la carpeta del historial: {error}"));
+    } else {
+        registro::iniciar(&carpeta);
     }
     Some(carpeta.join(ARCHIVO))
 }
@@ -135,7 +142,7 @@ fn abrir_panel(
             }
         }
         Err(error) => {
-            println!("no se pudo abrir el panel: {error}");
+            registro::anotar(format!("no se pudo abrir el panel: {error}"));
             cx.quit();
         }
     }
@@ -156,14 +163,26 @@ fn main() -> windows::core::Result<()> {
     let Some(ruta) = ruta_del_historial(archivo_guion.is_some()) else {
         return Ok(());
     };
-    let eventos = eventos::receptor();
-    if archivo_guion.is_some() {
+    let _instancia = if archivo_guion.is_some() {
         ventana::trabajar_fuera_de_pantalla();
+        None
     } else {
+        let tomada = match instancia::InstanciaUnica::tomar() {
+            Ok(Some(instancia)) => instancia,
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                registro::anotar(format!("no se pudo verificar la instancia única: {error}"));
+                return Err(error);
+            }
+        };
         nucleo::lanzar(ruta.clone());
-        teclado::instalar_ganchos()?;
-        println!("escuchando el portapapeles; Win+V abre el panel");
-    }
+        if let Err(error) = teclado::instalar_ganchos() {
+            registro::anotar(format!("no se pudieron instalar los ganchos: {error}"));
+            return Err(error);
+        }
+        Some(tomada)
+    };
+    let eventos = eventos::receptor();
     gpui_kit::application()
         .with_assets(tema::Recursos)
         .run(move |cx| abrir_panel(ruta, eventos, archivo_guion, cx));

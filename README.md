@@ -43,19 +43,24 @@ cargo build --release --locked
 
 El ejecutable queda en `target\release\better-clipboard.exe`. La primera compilación tarda unos minutos.
 
-## Cómo usarlo
+## Instalación y arranque con Windows
 
-Abrí el ejecutable desde una consola y dejalo corriendo. Se cierra desde el menú `…` del panel (`Cerrar better-clipboard`) o con `Ctrl+C`.
+1. Copiá `target\release\better-clipboard.exe` a una carpeta fija, por ejemplo `%LOCALAPPDATA%\Programs\better-clipboard\`.
+2. Hacé doble clic en el ejecutable: arranca sin ventana de consola y evita abrir una segunda copia si ya está corriendo.
+3. Para que arranque solo con Windows, creá un acceso directo a `better-clipboard.exe` dentro de la carpeta Inicio (`Win+R` → `shell:startup`).
 
-El historial se guarda en `%LOCALAPPDATA%\better-clipboard\historial.db` (se puede apuntar a otra carpeta con `BETTER_CLIPBOARD_DATOS`). Para empezar de cero, cerrá la app y borrá esa carpeta.
+## Cómo cerrarla y dónde están los datos
+
+- **Cerrar:** abrí el panel con `Win+V`, tocá el menú `…` arriba a la derecha y elegí `Cerrar better-clipboard`.
+- **Historial:** `%LOCALAPPDATA%\better-clipboard\historial.db` (podés usar otra carpeta con la variable de entorno `BETTER_CLIPBOARD_DATOS`). Para empezar de cero, cerrá la app y borrá esa carpeta.
+- **Registro de errores:** `%LOCALAPPDATA%\better-clipboard\registro.txt` (solo guarda fallos con fecha y hora y se recorta al pasar el tope; nunca escribe contenido copiado).
 
 ## Qué falta y qué sigue sin probar en Windows real
 
 ### Pendientes conocidos
 
-- Arrancar con Windows, ícono en la bandeja e instalador.
+- Ícono en la bandeja del sistema e instalador automático.
 - Pegar en apps abiertas como administrador.
-- Composición de teclas muertas (`´`, `^`, `¨`) y pares sustitutos (`VK_PACKET`) en la búsqueda.
 
 ### Sin verificar todavía en escritorio real de Windows
 

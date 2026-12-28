@@ -19,7 +19,7 @@ use crate::constantes::{FORMATO_TEXTO, PEGAR_ITEM};
 use crate::eventos::{Evento, MotivoSinGuardar, emitir};
 use crate::historial::{Historial, Tipo};
 use crate::portapapeles::{self, Formato, Lectura};
-use crate::{miniaturas, origen, resumen, teclado, ventana};
+use crate::{miniaturas, origen, registro, resumen, teclado, ventana};
 
 const REINTENTAR_HISTORIAL: u32 = WM_APP + 2;
 const RELOJ_DE_SOLTADO: usize = 1;
@@ -46,7 +46,7 @@ thread_local! {
 fn con_historial<T>(usar: impl FnOnce(&mut Historial) -> rusqlite::Result<T>) -> Option<T> {
     HISTORIAL.with_borrow_mut(|historial| {
         usar(historial.as_mut()?)
-            .inspect_err(|error| println!("falló el historial: {error}"))
+            .inspect_err(|error| registro::anotar(format!("falló el historial: {error}")))
             .ok()
     })
 }
@@ -65,17 +65,19 @@ fn abrir_historial() -> bool {
     let historial = match abierto {
         Some(Ok(historial)) => historial,
         Some(Err(error)) => {
-            println!("no se pudo abrir el historial: {error}");
+            registro::anotar(format!("no se pudo abrir el historial: {error}"));
             return false;
         }
         None => return false,
     };
     if let Err(error) = historial.purgar_borrados() {
-        println!("no se pudieron purgar los borrados: {error}");
+        registro::anotar(format!("no se pudieron purgar los borrados: {error}"));
     }
     match historial.imagenes_sin_miniatura() {
         Ok(pendientes) => pendientes.into_iter().for_each(pedir_miniatura),
-        Err(error) => println!("no se pudieron listar las miniaturas pendientes: {error}"),
+        Err(error) => {
+            registro::anotar(format!("no se pudieron listar las miniaturas pendientes: {error}"));
+        }
     }
     HISTORIAL.set(Some(historial));
     true
@@ -133,7 +135,7 @@ fn al_copiar(ventana: HWND) {
         Ok(Lectura::Excluido) => emitir(Evento::CopiaSinGuardar(MotivoSinGuardar::Excluida)),
         Ok(Lectura::MuyGrande) => emitir(Evento::CopiaSinGuardar(MotivoSinGuardar::MuyGrande)),
         Err(error) => {
-            println!("no se pudo leer el portapapeles: {error}");
+            registro::anotar(format!("no se pudo leer el portapapeles: {error}"));
             emitir(Evento::CopiaSinGuardar(MotivoSinGuardar::Ilegible));
         }
     }
@@ -177,7 +179,7 @@ fn pegar_item(ventana: HWND, id: i64, sin_formato: bool) {
     };
     let formatos = if sin_formato { solo_texto(&item.formatos) } else { &item.formatos };
     if let Err(error) = portapapeles::escribir(ventana, formatos) {
-        println!("no se pudo escribir el portapapeles: {error}");
+        registro::anotar(format!("no se pudo escribir el portapapeles: {error}"));
         emitir(Evento::FalloAlPegar);
         return;
     }
@@ -264,7 +266,7 @@ fn correr(ruta: PathBuf) {
     let ventana = match crear_ventana() {
         Ok(ventana) => ventana,
         Err(error) => {
-            println!("no se pudo crear la ventana del núcleo: {error}");
+            registro::anotar(format!("no se pudo crear la ventana del núcleo: {error}"));
             return;
         }
     };

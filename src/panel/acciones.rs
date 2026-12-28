@@ -8,6 +8,7 @@ use super::{
     Panel, Pantalla, RELLENO_SOBRE_LA_LISTA, Raton, abrir_historial,
 };
 use crate::historial::{Ficha, Filtro};
+use crate::registro;
 
 impl Panel {
     pub(super) fn pantalla(&self) -> Pantalla {
@@ -76,7 +77,7 @@ impl Panel {
                 self.afuera = afuera;
             }
             Some(Err(error)) => {
-                println!("no se pudo leer el historial: {error}");
+                registro::anotar(format!("no se pudo leer el historial: {error}"));
                 self.historial = None;
                 self.fichas.clear();
                 self.afuera = 0;
@@ -195,7 +196,7 @@ impl Panel {
             return;
         };
         if let Err(error) = historial.borrar(id) {
-            println!("no se pudo borrar el ítem: {error}");
+            registro::anotar(format!("no se pudo borrar el ítem: {error}"));
             return;
         }
         self.soltar_miniatura(id, cx);
@@ -215,7 +216,7 @@ impl Panel {
             Ok(Some(id)) => id,
             Ok(None) => return,
             Err(error) => {
-                println!("no se pudo deshacer el borrado: {error}");
+                registro::anotar(format!("no se pudo deshacer el borrado: {error}"));
                 return;
             }
         };
@@ -238,7 +239,7 @@ impl Panel {
             return;
         };
         if let Err(error) = historial.fijar(id, !fijado) {
-            println!("no se pudo cambiar el fijado: {error}");
+            registro::anotar(format!("no se pudo cambiar el fijado: {error}"));
             return;
         }
         self.recargar();
@@ -255,7 +256,7 @@ impl Panel {
             return;
         };
         if let Err(error) = historial.borrar_historial() {
-            println!("no se pudo borrar el historial: {error}");
+            registro::anotar(format!("no se pudo borrar el historial: {error}"));
             self.fallo = Some(FalloEnPie::BorrarHistorial);
             self.sincronizar_cierre(false);
             cx.notify();

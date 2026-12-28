@@ -4,6 +4,8 @@ use gpui_kit::assets::{Assets, icon_assets};
 use gpui_kit::component::{Theme, ThemeRegistry};
 use gpui_kit::{App, AssetSource, Result, SharedString, Window};
 
+use crate::registro;
+
 const TEMA: &str = include_str!("../design/tema.json");
 const TEMA_OSCURO: &str = "better-clipboard oscuro";
 const TEMA_CLARO: &str = "better-clipboard claro";
@@ -29,7 +31,7 @@ impl AssetSource for Recursos {
 
 pub fn instalar(cx: &mut App) {
     if let Err(error) = ThemeRegistry::global_mut(cx).load_themes_from_str(TEMA) {
-        println!("no se pudo cargar el tema: {error}");
+        registro::anotar(format!("no se pudo cargar el tema: {error}"));
     }
     let temas = ThemeRegistry::global(cx).themes();
     let (oscuro, claro) = (temas.get(TEMA_OSCURO).cloned(), temas.get(TEMA_CLARO).cloned());
