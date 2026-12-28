@@ -128,8 +128,8 @@ fn identificador(nombre: &str) -> u32 {
 fn recortar(nombre: &str, bytes: &[u8]) -> Vec<u8> {
     match nombre {
         FORMATO_TEXTO => {
-            let pares = bytes.chunks_exact(2);
-            let largo = pares.clone().position(|par| par == [0, 0]).unwrap_or(pares.len());
+            let pares = bytes.as_chunks::<2>().0;
+            let largo = pares.iter().position(|&par| par == [0, 0]).unwrap_or(pares.len());
             if largo == 0 {
                 return Vec::new();
             }

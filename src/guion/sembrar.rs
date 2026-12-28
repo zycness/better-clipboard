@@ -162,12 +162,14 @@ fn sembrar_ilegible(ruta: &Path) {
     let _ = std::fs::write(ruta, b"no es una base sqlite");
 }
 
+type Escenario = (&'static str, fn(&Path));
+
 pub(super) fn sembrar(ruta: &Path, escenario: &str) {
     if crate::es_ruta_real(ruta) {
         println!("guion: se negó a tocar el historial real");
         return;
     }
-    const ESCENARIOS: [(&str, fn(&Path)); 6] = [
+    const ESCENARIOS: [Escenario; 6] = [
         ("vacio", limpiar),
         ("diario", |ruta| sembrar_diario(ruta, true)),
         ("sin_fijados", |ruta| sembrar_diario(ruta, false)),
