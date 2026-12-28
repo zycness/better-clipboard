@@ -27,6 +27,7 @@ use crate::constantes::{
     FORMATO_ARCHIVOS, FORMATO_DIB, FORMATO_DIBV5, FORMATO_PNG, FORMATO_TEXTO,
 };
 use crate::portapapeles::Formato;
+use crate::registro;
 use crate::resumen::{caracteres, clasificar, medida_dib, medida_png, rutas};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -256,8 +257,8 @@ impl Historial {
     fn vaciar_el_diario(&self) {
         match self.conexion.query_row(VACIAR_EL_DIARIO, [], |fila| fila.get::<_, i64>(0)) {
             Ok(0) => {}
-            Ok(ocupado) => println!("el diario del historial quedó ocupado al vaciarlo ({ocupado})"),
-            Err(error) => println!("no se pudo vaciar el diario del historial: {error}"),
+            Ok(n) => registro::anotar(format!("el diario del historial quedó ocupado al vaciarlo ({n})")),
+            Err(error) => registro::anotar(format!("no se pudo vaciar el diario del historial: {error}")),
         }
     }
 

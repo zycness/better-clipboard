@@ -10,7 +10,7 @@ use gpui_kit::{
 
 use super::{CAPA_DEL_MENU, Panel};
 use crate::historial::Tipo;
-use crate::textos;
+use crate::{registro, textos};
 
 const ANCHO_DEL_MENU: Rems = rems(13.5);
 const ANCHO_DE_LA_PREGUNTA: Rems = rems(19.);
@@ -216,7 +216,7 @@ impl Panel {
             Ok(borrables) if borrables.items > 0 => borrables,
             Ok(_) => return,
             Err(error) => {
-                println!("no se pudo contar el historial: {error}");
+                registro::anotar(format!("no se pudo contar el historial: {error}"));
                 return;
             }
         };

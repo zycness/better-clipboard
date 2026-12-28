@@ -52,6 +52,20 @@ fn fecha(dia: i64) -> (i64, usize, i64) {
     (anio, (mes - 1) as usize, dia_del_mes)
 }
 
+pub fn marca_de_hora() -> String {
+    let ahora_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |pasado| pasado.as_millis() as i64);
+    let local_ms = ahora_ms + desfase_local_ms(ahora_ms);
+    let segundos = local_ms.div_euclid(1000);
+    let (anio, mes, dia) = fecha(segundos.div_euclid(86_400));
+    let en_dia = segundos.rem_euclid(86_400);
+    let hora = en_dia / 3600;
+    let minuto = (en_dia % 3600) / 60;
+    let segundo = en_dia % 60;
+    format!("{anio:04}-{:02}-{dia:02} {hora:02}:{minuto:02}:{segundo:02}", mes + 1)
+}
+
 #[derive(Clone, Copy)]
 pub struct Reloj {
     ahora_ms: i64,

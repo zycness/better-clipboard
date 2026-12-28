@@ -19,7 +19,7 @@ use gpui_kit::{
 use super::lista::{renglon_principal, renglon_secundario};
 use super::{Panel, Pantalla};
 use crate::historial::{Codificacion, Historial, Tipo, Vista};
-use crate::textos;
+use crate::{registro, textos};
 
 const ESPERA_DE_LA_SILUETA: Duration = Duration::from_millis(200);
 const ANCHO_TOPE_DE_MINIATURA: u32 = 168;
@@ -138,7 +138,9 @@ impl Panel {
             let vista = self.historial.as_ref().and_then(|historial| {
                 historial
                     .vista(id)
-                    .inspect_err(|error| println!("no se pudo leer el ítem: {error}"))
+                    .inspect_err(|error| {
+                        registro::anotar(format!("no se pudo leer el ítem: {error}"));
+                    })
                     .ok()
                     .flatten()
             });
