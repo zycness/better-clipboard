@@ -178,13 +178,30 @@ fn seguir_ctrl(tecla: &KBDLLHOOKSTRUCT, baja: bool) {
     }
 }
 
-pub(super) fn ctrl_real() -> bool {
+fn limpiar_modificadores_sueltos(excepto: Option<VIRTUAL_KEY>) {
+    if excepto != Some(VK_LCONTROL) && !apretada(VK_LCONTROL) {
+        CTRL_IZQUIERDA.store(false, Ordering::Relaxed);
+    }
+    if excepto != Some(VK_RCONTROL) && !apretada(VK_RCONTROL) {
+        CTRL_DERECHA.store(false, Ordering::Relaxed);
+    }
+    if excepto != Some(VK_RMENU) && !apretada(VK_RMENU) {
+        ALT_GR.store(false, Ordering::Relaxed);
+    }
+}
+
+fn ctrl_seguido() -> bool {
     CTRL_IZQUIERDA.load(Ordering::Relaxed) || CTRL_DERECHA.load(Ordering::Relaxed)
+}
+
+pub(super) fn ctrl_real() -> bool {
+    limpiar_modificadores_sueltos(None);
+    ctrl_seguido()
 }
 
 fn avisar_ctrl() {
     let a_la_vista = ventana::visible();
-    let con_ctrl = a_la_vista && ctrl_real();
+    let con_ctrl = a_la_vista && ctrl_seguido();
     if CTRL_AVISADA.swap(con_ctrl, Ordering::Relaxed) != con_ctrl && a_la_vista {
         emitir(Evento::Ctrl(con_ctrl));
     }
@@ -225,6 +242,7 @@ fn hay_que_tragar(tecla: &KBDLLHOOKSTRUCT, baja: bool) -> bool {
     if tecla.dwExtraInfo == MARCA_PROPIA {
         return false;
     }
+    limpiar_modificadores_sueltos(Some(VIRTUAL_KEY(tecla.vkCode as u16)));
     seguir_ctrl(tecla, baja);
     avisar_ctrl();
     if tecla.vkCode == u32::from(VK_V.0) && atajo(tecla, baja) {

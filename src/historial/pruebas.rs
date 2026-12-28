@@ -135,6 +135,22 @@ fn busqueda_sin_tildes_palabras_y_fragmento() {
     let _ = std::fs::remove_dir_all(ruta.parent().expect("carpeta"));
 }
 
+fn sembrar_masivos(ruta: &std::path::Path, cantidad: i64) {
+    let conexion = Connection::open(ruta).expect("abrir extra");
+    let transaccion = conexion.unchecked_transaction().expect("tx");
+    for numero in 0..cantidad {
+        let huella = format!("masivo-{numero}").into_bytes();
+        let resumen = format!("item-{numero}");
+        transaccion
+            .execute(
+                "INSERT INTO items (huella, usado, bytes, resumen, tipo, busqueda) VALUES (?1, ?2, 16, ?3, 0, ?3)",
+                params![huella, 10 + numero, resumen],
+            )
+            .expect("sembrar");
+    }
+    transaccion.commit().expect("commit");
+}
+
 #[test]
 fn fijados_orden_fijo_y_excluidos_de_poda() {
     let ruta = ruta_temporal("poda");
@@ -148,26 +164,32 @@ fn fijados_orden_fijo_y_excluidos_de_poda() {
     let fijados = historial.listar(Filtro::Fijados, "").expect("listar fijados");
     assert_eq!(fijados.iter().map(|ficha| ficha.id).collect::<Vec<_>>(), vec![primero, segundo]);
 
-    {
-        let conexion = Connection::open(&ruta).expect("abrir extra");
-        let transaccion = conexion.unchecked_transaction().expect("tx");
-        for numero in 0..1002i64 {
-            let huella = format!("masivo-{numero}").into_bytes();
-            let resumen = format!("item-{numero}");
-            transaccion
-                .execute(
-                    "INSERT INTO items (huella, usado, bytes, resumen, tipo, busqueda) VALUES (?1, ?2, 16, ?3, 0, ?3)",
-                    params![huella, 10 + numero, resumen],
-                )
-                .expect("sembrar");
-        }
-        transaccion.commit().expect("commit");
-    }
+    sembrar_masivos(&ruta, 1002);
 
     historial.guardar(&[texto("nuevo-dispara-poda")], "nuevo-dispara-poda", None).expect("podar");
     assert_eq!(historial.contar(Filtro::Todo, "").expect("total"), 1002);
     assert_eq!(historial.contar(Filtro::Fijados, "").expect("fijados"), 2);
     assert!(historial.listar(Filtro::Todo, "item-0").expect("podado").is_empty());
+
+    let _ = std::fs::remove_dir_all(ruta.parent().expect("carpeta"));
+}
+
+#[test]
+fn soltar_fijado_viejo_sobrevive_a_la_poda() {
+    let ruta = ruta_temporal("soltar-viejo");
+    let mut historial = Historial::abrir(&ruta).expect("abrir");
+    let viejo = historial.guardar(&[texto("fijado-viejo")], "fijado-viejo", None).expect("g1").id;
+    historial.fijar(viejo, true).expect("fijar");
+    sembrar_masivos(&ruta, 1000);
+
+    historial.fijar(viejo, false).expect("soltar");
+    let fichas = historial.listar(Filtro::Todo, "").expect("listar");
+    assert_eq!(fichas[0].id, viejo);
+    assert!(fichas[0].usado_ms.is_some());
+
+    historial.guardar(&[texto("copia-siguiente")], "copia-siguiente", None).expect("podar");
+    assert_eq!(historial.contar(Filtro::Todo, "").expect("total"), 1000);
+    assert_eq!(historial.listar(Filtro::Todo, "fijado-viejo").expect("sigue").len(), 1);
 
     let _ = std::fs::remove_dir_all(ruta.parent().expect("carpeta"));
 }

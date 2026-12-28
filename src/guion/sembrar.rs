@@ -76,6 +76,10 @@ fn guardar(historial: &mut Historial, formatos: &[Formato], app: Option<&str>) -
 }
 
 fn limpiar(ruta: &Path) {
+    if crate::es_ruta_real(ruta) {
+        println!("guion: se negó a tocar el historial real");
+        return;
+    }
     if let Some(carpeta) = ruta.parent() {
         let _ = std::fs::create_dir_all(carpeta);
         for nombre in ["historial.db", "historial.db-wal", "historial.db-shm"] {
@@ -146,22 +150,32 @@ fn sembrar_faltan_datos(ruta: &Path) {
     }
 }
 
+fn sembrar_solo_texto(ruta: &Path) {
+    limpiar(ruta);
+    if let Ok(mut historial) = Historial::abrir(ruta) {
+        let _ = guardar(&mut historial, &[texto("Primer texto")], Some("Bloc de notas"));
+    }
+}
+
+fn sembrar_ilegible(ruta: &Path) {
+    limpiar(ruta);
+    let _ = std::fs::write(ruta, b"no es una base sqlite");
+}
+
 pub(super) fn sembrar(ruta: &Path, escenario: &str) {
-    match escenario {
-        "vacio" => limpiar(ruta),
-        "diario" => sembrar_diario(ruta, true),
-        "sin_fijados" => sembrar_diario(ruta, false),
-        "solo_texto" => {
-            limpiar(ruta);
-            if let Ok(mut historial) = Historial::abrir(ruta) {
-                let _ = guardar(&mut historial, &[texto("Primer texto")], Some("Bloc de notas"));
-            }
-        }
-        "faltan_datos" => sembrar_faltan_datos(ruta),
-        "ilegible" => {
-            limpiar(ruta);
-            let _ = std::fs::write(ruta, b"no es una base sqlite");
-        }
-        _ => {}
+    if crate::es_ruta_real(ruta) {
+        println!("guion: se negó a tocar el historial real");
+        return;
+    }
+    const ESCENARIOS: [(&str, fn(&Path)); 6] = [
+        ("vacio", limpiar),
+        ("diario", |ruta| sembrar_diario(ruta, true)),
+        ("sin_fijados", |ruta| sembrar_diario(ruta, false)),
+        ("solo_texto", sembrar_solo_texto),
+        ("faltan_datos", sembrar_faltan_datos),
+        ("ilegible", sembrar_ilegible),
+    ];
+    if let Some((_, ejecutar)) = ESCENARIOS.iter().find(|(clave, _)| *clave == escenario) {
+        ejecutar(ruta);
     }
 }

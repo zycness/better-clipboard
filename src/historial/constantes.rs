@@ -45,7 +45,13 @@ pub(super) const FIJAR: &str = "
     SET fijado_ms = MAX(?2, (SELECT COALESCE(MAX(fijado_ms), 0) + 1 FROM items))
     WHERE id = ?1 AND fijado_ms IS NULL
 ";
-pub(super) const SOLTAR: &str = "UPDATE items SET fijado_ms = NULL WHERE id = ?1";
+pub(super) const SOLTAR: &str = "
+    UPDATE items
+    SET fijado_ms = NULL,
+        usado = (SELECT MAX(usado) + 1 FROM items),
+        usado_ms = ?2
+    WHERE id = ?1 AND fijado_ms IS NOT NULL
+";
 pub(super) const BORRAR: &str = "
     UPDATE items
     SET borrado_ms = MAX(?2, (SELECT COALESCE(MAX(borrado_ms), 0) + 1 FROM items))

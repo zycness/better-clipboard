@@ -223,11 +223,8 @@ impl Historial {
     }
 
     pub fn fijar(&self, id: i64, fijado: bool) -> Result<()> {
-        if fijado {
-            self.conexion.execute(FIJAR, params![id, ahora_ms()])?;
-        } else {
-            self.conexion.execute(SOLTAR, [id])?;
-        }
+        let consulta = if fijado { FIJAR } else { SOLTAR };
+        self.conexion.execute(consulta, params![id, ahora_ms()])?;
         Ok(())
     }
 

@@ -9,9 +9,9 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::DataExchange::AddClipboardFormatListener;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, HWND_MESSAGE, KillTimer, MSG,
-    PostMessageW, RegisterClassW, SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP,
-    WM_CLIPBOARDUPDATE, WM_TIMER, WNDCLASSW,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetMessageW,
+    HWND_MESSAGE, KillTimer, MSG, PostMessageW, RegisterClassW, SetTimer, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_APP, WM_CLIPBOARDUPDATE, WM_TIMER, WNDCLASSW,
 };
 use windows::core::w;
 
@@ -29,6 +29,7 @@ const RELOJ_DE_LECTURA: usize = 2;
 const ESPERA_DE_LECTURA_MS: u32 = 50;
 
 static VENTANA: AtomicIsize = AtomicIsize::new(0);
+static DESTINO_DE_PEGADO: AtomicIsize = AtomicIsize::new(0);
 
 struct Arranque {
     ruta: PathBuf,
@@ -80,6 +81,10 @@ fn abrir_historial() -> bool {
     true
 }
 
+fn asegurar_historial() -> bool {
+    HISTORIAL.with_borrow(Option::is_some) || abrir_historial()
+}
+
 fn arrancar_historial(ventana: HWND) {
     if HISTORIAL.with_borrow(Option::is_some) || !abrir_historial() {
         return;
@@ -91,8 +96,14 @@ fn arrancar_historial(ventana: HWND) {
 fn guardar_copia(formatos: &[Formato]) {
     let resumen = resumen::resumir(formatos);
     let app = APP_DE_ORIGEN.take();
-    let guardado = con_historial(|historial| historial.guardar(formatos, &resumen, app.as_deref()));
+    if !asegurar_historial() {
+        emitir(Evento::CopiaSinGuardar(MotivoSinGuardar::Ilegible));
+        return;
+    }
+    let guardado =
+        con_historial(|historial| historial.guardar(formatos, &resumen, app.as_deref()));
     let Some(guardado) = guardado else {
+        emitir(Evento::CopiaSinGuardar(MotivoSinGuardar::Ilegible));
         return;
     };
     if guardado.nuevo && resumen::clasificar(formatos) == Tipo::Imagen {
@@ -132,11 +143,23 @@ fn solo_texto(formatos: &[Formato]) -> &[Formato] {
         .map_or(formatos, |puesto| &formatos[puesto..=puesto])
 }
 
+fn ventana_activa() -> isize {
+    // SAFETY: GetForegroundWindow no recibe punteros ni tiene precondiciones.
+    unsafe { GetForegroundWindow().0 as isize }
+}
+
+fn detener_pegado(ventana: HWND) {
+    // SAFETY: `ventana` es la ventana viva de este hilo y el reloj se identifica por una constante propia.
+    let _ = unsafe { KillTimer(Some(ventana), RELOJ_DE_SOLTADO) };
+    LIMITE_DE_SOLTADO.set(None);
+}
+
 fn pegar_item(ventana: HWND, id: i64, sin_formato: bool) {
     // SAFETY: `ventana` es la ventana viva de este hilo; KillTimer solo devuelve Ok si el reloj estaba armado.
     if unsafe { KillTimer(Some(ventana), RELOJ_DE_LECTURA) }.is_ok() {
         al_copiar(ventana);
     }
+    asegurar_historial();
     let Some(Some(item)) = con_historial(|historial| historial.item(id)) else {
         emitir(Evento::FalloAlPegar);
         return;
@@ -155,14 +178,23 @@ fn pegar_item(ventana: HWND, id: i64, sin_formato: bool) {
 }
 
 fn mandar_la_tecla(ventana: HWND) {
+    let destino = DESTINO_DE_PEGADO.load(Ordering::Relaxed);
+    if destino == 0 || ventana_activa() != destino {
+        detener_pegado(ventana);
+        emitir(Evento::FalloAlPegar);
+        return;
+    }
     let listo = !ventana::visible() && teclado::modificadores_sueltos();
     let a_tiempo = LIMITE_DE_SOLTADO.get().is_some_and(|limite| Instant::now() < limite);
     if !listo && a_tiempo {
         return;
     }
-    // SAFETY: `ventana` es la ventana viva de este hilo y el reloj se identifica por una constante propia.
-    let _ = unsafe { KillTimer(Some(ventana), RELOJ_DE_SOLTADO) };
-    teclado::pegar();
+    detener_pegado(ventana);
+    if listo {
+        teclado::pegar();
+    } else {
+        emitir(Evento::FalloAlPegar);
+    }
 }
 
 unsafe extern "system" fn procesar(
@@ -254,6 +286,7 @@ pub fn lanzar(ruta: PathBuf) {
 }
 
 pub fn pedir_pegado(id: i64, sin_formato: bool) {
+    DESTINO_DE_PEGADO.store(ventana_activa(), Ordering::Relaxed);
     if !avisar(PEGAR_ITEM, WPARAM(usize::from(sin_formato)), LPARAM(id as isize)) {
         emitir(Evento::FalloAlPegar);
     }

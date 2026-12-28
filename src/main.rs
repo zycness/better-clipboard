@@ -14,7 +14,7 @@ mod tema;
 mod textos;
 mod ventana;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::{
@@ -30,15 +30,53 @@ const CARPETA: &str = "better-clipboard";
 const ARCHIVO: &str = "historial.db";
 const ENV_DATOS: &str = "BETTER_CLIPBOARD_DATOS";
 
-fn ruta_del_historial() -> PathBuf {
-    let carpeta = std::env::var_os(ENV_DATOS).map(PathBuf::from).unwrap_or_else(|| {
-        let base = std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from);
-        base.join(CARPETA)
-    });
+fn resolver_ruta(ruta: &Path) -> PathBuf {
+    if let Ok(canonica) = std::fs::canonicalize(ruta) {
+        return canonica;
+    }
+    if let (Some(padre), Some(nombre)) = (ruta.parent(), ruta.file_name())
+        && let Ok(canonica) = std::fs::canonicalize(padre)
+    {
+        return canonica.join(nombre);
+    }
+    ruta.to_path_buf()
+}
+
+fn normalizar_ruta(ruta: &Path) -> String {
+    let texto = resolver_ruta(ruta).to_string_lossy().to_lowercase();
+    texto.trim_start_matches(r"\\?\").trim_end_matches(['\\', '/']).replace('/', "\\")
+}
+
+pub(crate) fn carpeta_real() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from);
+    base.join(CARPETA)
+}
+
+pub(crate) fn es_ruta_real(ruta: &Path) -> bool {
+    let real = normalizar_ruta(&carpeta_real());
+    let objetivo = normalizar_ruta(ruta);
+    objetivo == real || objetivo.starts_with(&format!("{real}\\"))
+}
+
+fn ruta_del_historial(en_guion: bool) -> Option<PathBuf> {
+    let configurada =
+        std::env::var_os(ENV_DATOS).filter(|valor| !valor.is_empty()).map(PathBuf::from);
+    let carpeta = if en_guion {
+        let elegida = configurada.unwrap_or_else(|| {
+            std::env::temp_dir().join(format!("{CARPETA}-guion-{}", std::process::id()))
+        });
+        if es_ruta_real(&elegida) {
+            println!("guion: no se puede usar la carpeta del historial real");
+            return None;
+        }
+        elegida
+    } else {
+        configurada.unwrap_or_else(carpeta_real)
+    };
     if let Err(error) = std::fs::create_dir_all(&carpeta) {
         println!("no se pudo crear la carpeta del historial: {error}");
     }
-    carpeta.join(ARCHIVO)
+    Some(carpeta.join(ARCHIVO))
 }
 
 fn adoptar_ventana(window: &Window) {
@@ -115,7 +153,9 @@ fn argumento_guion() -> Option<PathBuf> {
 
 fn main() -> windows::core::Result<()> {
     let archivo_guion = argumento_guion();
-    let ruta = ruta_del_historial();
+    let Some(ruta) = ruta_del_historial(archivo_guion.is_some()) else {
+        return Ok(());
+    };
     let eventos = eventos::receptor();
     if archivo_guion.is_some() {
         ventana::trabajar_fuera_de_pantalla();
