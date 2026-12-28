@@ -73,13 +73,16 @@ pub fn ocultar_de_la_barra(window: &Window) {
     }
 }
 
+type TeclaDeGuion = (&'static str, fn() -> Tecla);
+type EventoDeGuion = (&'static str, fn() -> Evento);
+
 fn tecla_de(nombre: &str) -> Option<Tecla> {
     if let Ok(numero) = nombre.parse::<u8>()
         && (1..=9).contains(&numero)
     {
         return Some(Tecla::Numero(numero));
     }
-    const MAPA: [(&str, fn() -> Tecla); 18] = [
+    const MAPA: [TeclaDeGuion; 18] = [
         ("enter", || Tecla::Enter { sin_formato: false }),
         ("shift+enter", || Tecla::Enter { sin_formato: true }),
         ("arriba", || Tecla::Arriba),
@@ -146,7 +149,7 @@ fn capturar(hwnd: HWND, salida: &Path) -> (bool, i32, i32, usize) {
     };
     let mut rgba = Vec::with_capacity(bgra.len());
     let mut no_negros = 0usize;
-    for pixel in bgra.chunks_exact(4) {
+    for pixel in bgra.as_chunks::<4>().0 {
         if pixel[0] != 0 || pixel[1] != 0 || pixel[2] != 0 {
             no_negros += 1;
         }
@@ -206,7 +209,7 @@ fn clic_en(ventana: AnyWindowHandle, coords: &str, cx: &mut AsyncApp) {
 }
 
 fn despachar_evento(argumento: &str) {
-    const EVENTOS: [(&str, fn() -> Evento); 9] = [
+    const EVENTOS: [EventoDeGuion; 9] = [
         ("alternar", || Evento::Alternar),
         ("cerrar", || Evento::Cerrar),
         ("historial", || Evento::HistorialCambio),
@@ -228,7 +231,7 @@ fn cambiar_tema(modo: &str, cx: &mut AsyncApp) {
         "claro" => ThemeMode::Light,
         _ => return,
     };
-    let _ = cx.update(|cx| Theme::change(tema, None, cx));
+    cx.update(|cx| Theme::change(tema, None, cx));
 }
 
 fn guardar_captura(contexto: &ContextoGuion, nombre: &str) {
@@ -268,9 +271,9 @@ async fn ejecutar_paso(linea: &str, contexto: &mut ContextoGuion, cx: &mut Async
         }
         "tema" => cambiar_tema(argumento, cx),
         "sembrar" => {
-            let _ = contexto.panel.update(cx, |panel, _| panel.soltar_historial());
+            contexto.panel.update(cx, |panel, _| panel.soltar_historial());
             sembrar::sembrar(&contexto.ruta_db, argumento);
-            let _ = contexto.panel.update(cx, |panel, _| panel.reabrir_historial());
+            contexto.panel.update(cx, |panel, _| panel.reabrir_historial());
         }
         "esperar" => {
             if let Ok(ms) = argumento.parse::<u64>() {
@@ -309,5 +312,5 @@ pub async fn correr(parametros: Parametros, cx: &mut AsyncApp) {
     // SAFETY: GetForegroundWindow no recibe punteros ni tiene precondiciones.
     let frente_despues = unsafe { GetForegroundWindow().0 as isize };
     println!("guion terminado: foco_intacto={}", frente_antes == frente_despues);
-    let _ = cx.update(|cx| cx.quit());
+    cx.update(|cx| cx.quit());
 }

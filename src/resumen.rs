@@ -26,7 +26,7 @@ fn cuatro_bytes(bytes: &[u8], posicion: usize) -> Option<[u8; 4]> {
 }
 
 fn unidades(bytes: &[u8]) -> impl Iterator<Item = u16> + '_ {
-    bytes.chunks_exact(2).map(|par| u16::from_le_bytes([par[0], par[1]]))
+    bytes.as_chunks::<2>().0.iter().copied().map(u16::from_le_bytes)
 }
 
 pub fn caracteres(bytes: &[u8]) -> impl Iterator<Item = char> + '_ {
