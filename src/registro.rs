@@ -65,14 +65,14 @@ pub fn anotar(mensaje: impl Display) {
 #[cfg(test)]
 mod pruebas {
     use super::Archivo;
+    use crate::temporal::CarpetaTemporal;
     use crate::textos;
 
     #[test]
     fn registro_escribe_con_hora_y_respeta_el_tope() {
-        let carpeta = std::env::temp_dir().join(format!("better-clipboard-reg-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&carpeta);
-        std::fs::create_dir_all(&carpeta).expect("crear carpeta");
-        let archivo = Archivo { ruta: carpeta.join("registro.txt"), tope: 120 };
+        let carpeta = CarpetaTemporal::crear(format!("better-clipboard-reg-{}", std::process::id()))
+            .expect("crear carpeta");
+        let archivo = Archivo { ruta: carpeta.archivo("registro.txt"), tope: 120 };
 
         for numero in 1..=10 {
             let linea = format!("{} fallo numero {numero}\n", textos::marca_de_hora());
@@ -90,7 +90,5 @@ mod pruebas {
             assert_eq!(&renglon[13..14], ":");
             assert_eq!(&renglon[16..17], ":");
         }
-
-        let _ = std::fs::remove_dir_all(&carpeta);
     }
 }

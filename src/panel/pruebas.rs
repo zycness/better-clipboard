@@ -6,16 +6,17 @@ use async_channel::Sender;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Bounds, Entity, TestAppContext, WindowBounds, WindowOptions,
-    point, px, size,
+    AnyWindowHandle, AppContext as _, AsyncApp, Bounds, Entity, TestAppContext, WindowBounds,
+    WindowOptions, point, px, size,
 };
 
 use super::{Entorno, Inicio, Panel, Pantalla};
 use crate::eventos::{Evento, Tecla};
 use crate::historial::pruebas::{
-    archivo as formato_archivo, html as formato_html, ruta_temporal, texto as formato_texto,
+    archivo as formato_archivo, carpeta_temporal, html as formato_html, texto as formato_texto,
 };
 use crate::historial::{Filtro, Historial};
+use crate::temporal::CarpetaTemporal;
 
 #[derive(Default)]
 struct Registro {
@@ -69,18 +70,19 @@ struct Escenario {
     panel: Entity<Panel>,
     enviar: Sender<Evento>,
     entorno: EntornoPrueba,
+    app: AsyncApp,
+    _carpeta: CarpetaTemporal,
 }
 
 impl Drop for Escenario {
     fn drop(&mut self) {
-        if let Some(carpeta) = self.ruta.parent() {
-            let _ = std::fs::remove_dir_all(carpeta);
-        }
+        self.panel.update(&mut self.app, |panel, _| panel.soltar_historial());
     }
 }
 
 async fn montar(nombre: &str, sembrar: impl FnOnce(&PathBuf), cx: &mut TestAppContext) -> Escenario {
-    let ruta = ruta_temporal(nombre);
+    let carpeta = carpeta_temporal(nombre);
+    let ruta = carpeta.archivo("historial.db");
     sembrar(&ruta);
     cx.update(gpui_kit::init);
     cx.update(crate::tema::instalar);
@@ -109,7 +111,7 @@ async fn montar(nombre: &str, sembrar: impl FnOnce(&PathBuf), cx: &mut TestAppCo
         })
         .expect("abrir ventana de prueba");
     cx.update_window(ventana, |_, window, cx| window.render_frame(cx)).expect("primer cuadro");
-    Escenario { ruta, ventana, panel, enviar, entorno }
+    Escenario { ruta, ventana, panel, enviar, entorno, app: cx.to_async(), _carpeta: carpeta }
 }
 
 async fn mandar(escenario: &Escenario, evento: Evento, cx: &mut TestAppContext) {
