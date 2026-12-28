@@ -229,3 +229,26 @@ fn borrar_deshacer_revivir_y_borrar_historial_respeta_fijados() {
 
     let _ = std::fs::remove_dir_all(ruta.parent().expect("carpeta"));
 }
+
+#[test]
+fn lectura_inicial_no_revive_borrados_ni_crea_items_y_purga_vacia_el_wal() {
+    let ruta = ruta_temporal("privacidad-borrado");
+    let mut historial = Historial::abrir(&ruta).expect("abrir");
+    let viejo = historial.guardar(&[texto("texto-viejo")], "texto-viejo", None).expect("g1").id;
+    let clave = historial.guardar(&[texto("clave-privada")], "clave-privada", None).expect("g2").id;
+
+    historial.borrar(clave).expect("borrar clave");
+    assert!(!historial.tocar_si_existe(&[texto("clave-privada")]).expect("no revive borrado"));
+    historial.purgar_borrados().expect("purgar");
+    let wal = ruta.with_extension("db-wal");
+    assert_eq!(std::fs::metadata(&wal).map_or(0, |meta| meta.len()), 0);
+    assert!(!historial.tocar_si_existe(&[texto("clave-privada")]).expect("no re-inserta purgado"));
+    assert!(!historial.tocar_si_existe(&[texto("nunca-copiado")]).expect("no crea nuevo"));
+    assert_eq!(historial.contar(Filtro::Todo, "").expect("solo queda uno"), 1);
+
+    historial.guardar(&[texto("mas-reciente")], "mas-reciente", None).expect("g3");
+    assert!(historial.tocar_si_existe(&[texto("texto-viejo")]).expect("toca existente"));
+    assert_eq!(historial.listar(Filtro::Todo, "").expect("orden")[0].id, viejo);
+
+    let _ = std::fs::remove_dir_all(ruta.parent().expect("carpeta"));
+}
