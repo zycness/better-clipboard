@@ -1,8 +1,14 @@
 use super::constantes::{TOPE_DE_TRANSICION_MS, VENCIMIENTO_DE_REPETICION_MS};
+use crate::eventos::Tecla;
+use crate::ventana::CierrePorTecla;
 
-const ACENTO_AGUDO: [(char, char); 16] = [
-    ('a', 'á'), ('e', 'é'), ('i', 'í'), ('o', 'ó'), ('u', 'ú'), ('y', 'ý'), ('c', 'ć'), ('n', 'ń'),
-    ('A', 'Á'), ('E', 'É'), ('I', 'Í'), ('O', 'Ó'), ('U', 'Ú'), ('Y', 'Ý'), ('C', 'Ć'), ('N', 'Ń'),
+const ACENTO_AGUDO: [(char, char); 12] = [
+    ('a', 'á'), ('e', 'é'), ('i', 'í'), ('o', 'ó'), ('u', 'ú'), ('y', 'ý'),
+    ('A', 'Á'), ('E', 'É'), ('I', 'Í'), ('O', 'Ó'), ('U', 'Ú'), ('Y', 'Ý'),
+];
+const APOSTROFE: [(char, char); 14] = [
+    ('a', 'á'), ('e', 'é'), ('i', 'í'), ('o', 'ó'), ('u', 'ú'), ('y', 'ý'), ('c', 'ç'),
+    ('A', 'Á'), ('E', 'É'), ('I', 'Í'), ('O', 'Ó'), ('U', 'Ú'), ('Y', 'Ý'), ('C', 'Ç'),
 ];
 const ACENTO_GRAVE: [(char, char); 10] = [
     ('a', 'à'), ('e', 'è'), ('i', 'ì'), ('o', 'ò'), ('u', 'ù'),
@@ -35,7 +41,8 @@ fn normalizar_muerta(muerta: char) -> char {
 
 fn tabla_de_muerta(muerta: char) -> Option<&'static [(char, char)]> {
     match normalizar_muerta(muerta) {
-        '´' | '\'' => Some(&ACENTO_AGUDO),
+        '´' => Some(&ACENTO_AGUDO),
+        '\'' => Some(&APOSTROFE),
         '`' => Some(&ACENTO_GRAVE),
         '^' => Some(&CIRCUNFLEJO),
         '¨' | '"' => Some(&DIERESIS),
@@ -150,6 +157,11 @@ pub(super) enum FaseDelPanel {
     Cerrando(u32),
 }
 
+fn transcurrido_ms(ahora: u32, inicio: u32) -> u32 {
+    let diferencia = ahora.wrapping_sub(inicio);
+    if diferencia > i32::MAX as u32 { 0 } else { diferencia }
+}
+
 pub(super) fn panel_efectivo(
     fase: FaseDelPanel,
     visible_real: bool,
@@ -158,14 +170,14 @@ pub(super) fn panel_efectivo(
     match fase {
         FaseDelPanel::Estable => (FaseDelPanel::Estable, visible_real),
         FaseDelPanel::Abriendo(inicio) => {
-            if visible_real || ahora.wrapping_sub(inicio) >= TOPE_DE_TRANSICION_MS {
+            if visible_real || transcurrido_ms(ahora, inicio) >= TOPE_DE_TRANSICION_MS {
                 (FaseDelPanel::Estable, visible_real)
             } else {
                 (fase, true)
             }
         }
         FaseDelPanel::Cerrando(inicio) => {
-            if !visible_real || ahora.wrapping_sub(inicio) >= TOPE_DE_TRANSICION_MS {
+            if !visible_real || transcurrido_ms(ahora, inicio) >= TOPE_DE_TRANSICION_MS {
                 (FaseDelPanel::Estable, visible_real)
             } else {
                 (fase, false)
@@ -174,13 +186,36 @@ pub(super) fn panel_efectivo(
     }
 }
 
+pub(super) fn cierra_con_tecla(tecla: &Tecla, cierre: CierrePorTecla) -> bool {
+    match tecla {
+        Tecla::Escape => cierre.escape,
+        Tecla::Enter { .. } => cierre.enter,
+        _ => false,
+    }
+}
+
+pub(super) struct EstadoDeCtrl {
+    pub avisada: bool,
+    pub visible_real: bool,
+    pub apretada: bool,
+}
+
+pub(super) fn actualizar_aviso_ctrl(estado: EstadoDeCtrl) -> (bool, Option<bool>) {
+    let con_ctrl = estado.visible_real && estado.apretada;
+    let aviso = (con_ctrl != estado.avisada && estado.visible_real).then_some(con_ctrl);
+    (con_ctrl, aviso)
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::super::constantes::{TOPE_DE_TRANSICION_MS, VENCIMIENTO_DE_REPETICION_MS};
     use super::{
-        AccionDeBajada, EstadoDeTecla, FaseDelPanel, aplicar_tecla_muerta, clasificar_bajada,
-        ensamblar_utf16, panel_efectivo, recibir_tecla_muerta, resolver_subida,
+        AccionDeBajada, EstadoDeCtrl, EstadoDeTecla, FaseDelPanel, actualizar_aviso_ctrl,
+        aplicar_tecla_muerta, cierra_con_tecla, clasificar_bajada, ensamblar_utf16, panel_efectivo,
+        recibir_tecla_muerta, resolver_subida,
     };
+    use crate::eventos::Tecla;
+    use crate::ventana::CierrePorTecla;
 
     #[test]
     fn tecla_muerta_compone_y_responde_a_espacio_y_repeticion() {
@@ -198,7 +233,16 @@ mod pruebas {
         assert_eq!(recibir_tecla_muerta(pendiente, '´'), (None, Some("´".into())));
 
         let (pendiente, _) = recibir_tecla_muerta(None, '´');
-        assert_eq!(aplicar_tecla_muerta(pendiente, "b".into()), (None, "´b".into()));
+        assert_eq!(aplicar_tecla_muerta(pendiente, "n".into()), (None, "´n".into()));
+
+        let (pendiente, _) = recibir_tecla_muerta(None, '´');
+        assert_eq!(aplicar_tecla_muerta(pendiente, "c".into()), (None, "´c".into()));
+
+        let (pendiente, _) = recibir_tecla_muerta(None, '\'');
+        assert_eq!(aplicar_tecla_muerta(pendiente, "c".into()), (None, "ç".into()));
+
+        let (pendiente, _) = recibir_tecla_muerta(None, '\'');
+        assert_eq!(aplicar_tecla_muerta(pendiente, "n".into()), (None, "'n".into()));
     }
 
     #[test]
@@ -230,6 +274,10 @@ mod pruebas {
         let (fase, activo) = panel_efectivo(FaseDelPanel::Abriendo(100), false, 200);
         assert_eq!((fase, activo), (FaseDelPanel::Abriendo(100), true));
         assert_eq!(
+            panel_efectivo(FaseDelPanel::Abriendo(100), false, 95),
+            (FaseDelPanel::Abriendo(100), true)
+        );
+        assert_eq!(
             panel_efectivo(FaseDelPanel::Abriendo(100), false, 100 + TOPE_DE_TRANSICION_MS),
             (FaseDelPanel::Estable, false)
         );
@@ -247,6 +295,40 @@ mod pruebas {
         assert_eq!(
             panel_efectivo(FaseDelPanel::Cerrando(100), false, 150),
             (FaseDelPanel::Estable, false)
+        );
+    }
+
+    #[test]
+    fn cierra_con_tecla_ignora_ctrl_numero_y_respeta_estado() {
+        let ambos = CierrePorTecla { escape: true, enter: true };
+        assert!(cierra_con_tecla(&Tecla::Escape, ambos));
+        assert!(cierra_con_tecla(&Tecla::Enter { sin_formato: false }, ambos));
+        assert!(cierra_con_tecla(&Tecla::Enter { sin_formato: true }, ambos));
+        assert!(!cierra_con_tecla(&Tecla::Numero(1), ambos));
+        assert!(!cierra_con_tecla(&Tecla::Numero(9), ambos));
+
+        let en_ver = CierrePorTecla { escape: false, enter: true };
+        assert!(!cierra_con_tecla(&Tecla::Escape, en_ver));
+        assert!(cierra_con_tecla(&Tecla::Enter { sin_formato: false }, en_ver));
+
+        let en_dialogo = CierrePorTecla { escape: false, enter: false };
+        assert!(!cierra_con_tecla(&Tecla::Escape, en_dialogo));
+        assert!(!cierra_con_tecla(&Tecla::Enter { sin_formato: false }, en_dialogo));
+    }
+
+    #[test]
+    fn aviso_de_ctrl_emite_al_soltar_mientras_panel_sigue_visible() {
+        assert_eq!(
+            actualizar_aviso_ctrl(EstadoDeCtrl { avisada: false, visible_real: true, apretada: true }),
+            (true, Some(true))
+        );
+        assert_eq!(
+            actualizar_aviso_ctrl(EstadoDeCtrl { avisada: true, visible_real: true, apretada: false }),
+            (false, Some(false))
+        );
+        assert_eq!(
+            actualizar_aviso_ctrl(EstadoDeCtrl { avisada: true, visible_real: false, apretada: false }),
+            (false, None)
         );
     }
 }

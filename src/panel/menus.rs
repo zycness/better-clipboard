@@ -114,6 +114,7 @@ impl Panel {
     pub(super) fn cerrar_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.menu.take().is_some() {
             self.foco.focus(window, cx);
+            self.sincronizar_cierre(window.has_active_dialog(cx));
             cx.notify();
         }
     }
@@ -131,12 +132,15 @@ impl Panel {
         menu.focus_handle(cx).focus(window, cx);
         let cierre = cx.subscribe_in(&menu, window, |panel, _, _: &DismissEvent, window, cx| {
             panel.menu = None;
-            if !window.has_active_dialog(cx) {
+            let en_dialogo = window.has_active_dialog(cx);
+            if !en_dialogo {
                 panel.foco.focus(window, cx);
             }
+            panel.sincronizar_cierre(en_dialogo);
             cx.notify();
         });
         self.menu = Some(MenuAbierto { duenio, menu, _cierre: cierre });
+        self.sincronizar_cierre(window.has_active_dialog(cx));
         cx.notify();
     }
 
@@ -239,5 +243,6 @@ impl Panel {
                     true
                 })
         });
+        self.sincronizar_cierre(true);
     }
 }

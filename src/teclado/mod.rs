@@ -27,8 +27,8 @@ use crate::ventana;
 
 use constantes::VENCIMIENTO_DE_REPETICION_MS;
 use estado::{
-    AccionDeBajada, EstadoDeTecla, FaseDelPanel, clasificar_bajada, panel_efectivo,
-    resolver_subida,
+    AccionDeBajada, EstadoDeCtrl, EstadoDeTecla, FaseDelPanel, actualizar_aviso_ctrl,
+    cierra_con_tecla, clasificar_bajada, panel_efectivo, resolver_subida,
 };
 use mapa::{Destino, destino, limpiar_composicion, repite};
 
@@ -255,25 +255,21 @@ pub(super) fn ctrl_real() -> bool {
     ctrl_seguido()
 }
 
-fn avisar_ctrl(ahora: u32) {
-    let a_la_vista = panel_activo(ahora);
-    let con_ctrl = a_la_vista && ctrl_seguido();
-    if CTRL_AVISADA.swap(con_ctrl, Ordering::Relaxed) != con_ctrl && a_la_vista {
+fn avisar_ctrl() {
+    let avisada = CTRL_AVISADA.load(Ordering::Relaxed);
+    let (siguiente, aviso) = actualizar_aviso_ctrl(EstadoDeCtrl {
+        avisada,
+        visible_real: ventana::visible(),
+        apretada: ctrl_seguido(),
+    });
+    CTRL_AVISADA.store(siguiente, Ordering::Relaxed);
+    if let Some(con_ctrl) = aviso {
         emitir(Evento::Ctrl(con_ctrl));
     }
 }
 
-fn cierra_el_panel(tecla: &Tecla) -> bool {
-    let cierre = ventana::cierre_por_tecla();
-    match tecla {
-        Tecla::Escape => cierre.escape,
-        Tecla::Enter { .. } | Tecla::Numero(_) => cierre.enter,
-        _ => false,
-    }
-}
-
 fn emitir_bajada(pedida: Tecla, hora: u32) {
-    if cierra_el_panel(&pedida) {
+    if cierra_con_tecla(&pedida, ventana::cierre_por_tecla()) {
         limpiar_composicion();
         guardar_fase(FaseDelPanel::Cerrando(hora));
     }
@@ -330,7 +326,7 @@ fn hay_que_tragar(tecla: &KBDLLHOOKSTRUCT, baja: bool) -> bool {
     }
     limpiar_modificadores_sueltos(Some(VIRTUAL_KEY(tecla.vkCode as u16)));
     seguir_ctrl(tecla, baja);
-    avisar_ctrl(tecla.time);
+    avisar_ctrl();
     if tecla.vkCode == u32::from(VK_V.0) && atajo(tecla, baja) {
         return true;
     }

@@ -253,19 +253,41 @@ impl Panel {
         cx.notify();
     }
 
+    pub(super) fn sincronizar_cierre(&self, en_dialogo: bool) {
+        let en_capa_alta = en_dialogo || self.hay_menu();
+        ventana::marcar_cierre(ventana::CierrePorTecla {
+            escape: !en_capa_alta && self.ver.is_none(),
+            enter: !en_capa_alta
+                && self.fallo.is_none()
+                && (self.ver.is_some() || self.pantalla() == Pantalla::Lista),
+        });
+    }
+
     fn atender(&mut self, evento: Evento, window: &mut Window, cx: &mut Context<Self>) -> Paso {
-        match evento {
-            Evento::Alternar if self.entorno.visible() => self.ocultar(window, cx),
+        let paso = match evento {
+            Evento::Alternar if self.entorno.visible() => {
+                self.ocultar(window, cx);
+                return Paso::Nada;
+            }
             Evento::Alternar => {
                 self.preparar(cx);
                 return Paso::Mostrar;
             }
-            Evento::Cerrar | Evento::Pegado => self.ocultar(window, cx),
-            Evento::Tecla(tecla) if self.entorno.visible() => return self.tecla(tecla, window, cx),
-            Evento::Tecla(_) => {}
-            otro => self.atender_aviso(otro, cx),
+            Evento::Cerrar | Evento::Pegado => {
+                self.ocultar(window, cx);
+                return Paso::Nada;
+            }
+            Evento::Tecla(tecla) if self.entorno.visible() => self.tecla(tecla, window, cx),
+            Evento::Tecla(_) => Paso::Nada,
+            otro => {
+                self.atender_aviso(otro, cx);
+                Paso::Nada
+            }
+        };
+        if self.entorno.visible() {
+            self.sincronizar_cierre(window.has_active_dialog(cx));
         }
-        Paso::Nada
+        paso
     }
 
     fn preparar(&mut self, cx: &mut Context<Self>) {
@@ -280,10 +302,7 @@ impl Panel {
         self.reloj = Reloj::ahora();
         self.recargar();
         self.al_principio();
-        ventana::marcar_cierre(ventana::CierrePorTecla {
-            escape: true,
-            enter: self.pantalla() == Pantalla::Lista,
-        });
+        self.sincronizar_cierre(false);
         self.minutero = Some(cx.spawn(async move |panel, cx| {
             loop {
                 cx.background_executor().timer(PASO_DEL_RELOJ).await;
@@ -353,13 +372,7 @@ impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.seguir_la_letra_base(window);
         let pantalla = self.pantalla();
-        let en_capa_alta = window.has_active_dialog(cx) || self.hay_menu();
-        ventana::marcar_cierre(ventana::CierrePorTecla {
-            escape: !en_capa_alta && self.ver.is_none(),
-            enter: !en_capa_alta
-                && self.fallo.is_none()
-                && (self.ver.is_some() || pantalla == Pantalla::Lista),
-        });
+        self.sincronizar_cierre(window.has_active_dialog(cx));
         let contenido = if self.ver.is_some() {
             self.render_ver(window, cx)
         } else {
