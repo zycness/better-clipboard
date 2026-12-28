@@ -15,6 +15,7 @@ mod registro;
 mod resumen;
 mod teclado;
 mod tema;
+mod temporal;
 mod textos;
 mod ventana;
 
@@ -29,6 +30,7 @@ use windows::Win32::Foundation::HWND;
 
 use constantes::{ALTO_DEL_PANEL, ANCHO_DEL_PANEL};
 use panel::{Entorno, Inicio, Panel, Windows};
+use temporal::CarpetaTemporal;
 
 const CARPETA: &str = "better-clipboard";
 const ARCHIVO: &str = "historial.db";
@@ -62,28 +64,43 @@ pub(crate) fn es_ruta_real(ruta: &Path) -> bool {
     objetivo == real || objetivo.starts_with(&format!("{real}\\"))
 }
 
-fn ruta_del_historial(en_guion: bool) -> Option<PathBuf> {
+struct GuionPendiente {
+    archivo: PathBuf,
+    temporal: Option<CarpetaTemporal>,
+}
+
+fn iniciar_carpeta(carpeta: &Path) {
+    let fallo = std::fs::create_dir_all(carpeta).err();
+    registro::iniciar(carpeta);
+    if let Some(error) = fallo {
+        registro::anotar(format!("no se pudo crear la carpeta del historial: {error}"));
+    }
+}
+
+fn ruta_del_historial(en_guion: bool) -> Option<(PathBuf, Option<CarpetaTemporal>)> {
     let configurada =
         std::env::var_os(ENV_DATOS).filter(|valor| !valor.is_empty()).map(PathBuf::from);
-    let carpeta = if en_guion {
-        let elegida = configurada.unwrap_or_else(|| {
-            std::env::temp_dir().join(format!("{CARPETA}-guion-{}", std::process::id()))
-        });
-        if es_ruta_real(&elegida) {
-            println!("guion: no se puede usar la carpeta del historial real");
-            return None;
+    if en_guion {
+        if let Some(elegida) = configurada {
+            if es_ruta_real(&elegida) {
+                println!("guion: no se puede usar la carpeta del historial real");
+                return None;
+            }
+            iniciar_carpeta(&elegida);
+            return Some((elegida.join(ARCHIVO), None));
         }
-        elegida
-    } else {
-        configurada.unwrap_or_else(carpeta_real)
-    };
-    if let Err(error) = std::fs::create_dir_all(&carpeta) {
-        registro::iniciar(&carpeta);
-        registro::anotar(format!("no se pudo crear la carpeta del historial: {error}"));
-    } else {
-        registro::iniciar(&carpeta);
+        let Ok(temporal) =
+            CarpetaTemporal::crear(format!("{CARPETA}-guion-{}", std::process::id()))
+        else {
+            println!("guion: no se pudo crear la carpeta temporal");
+            return None;
+        };
+        registro::iniciar(temporal.ruta());
+        return Some((temporal.archivo(ARCHIVO), Some(temporal)));
     }
-    Some(carpeta.join(ARCHIVO))
+    let carpeta = configurada.unwrap_or_else(carpeta_real);
+    iniciar_carpeta(&carpeta);
+    Some((carpeta.join(ARCHIVO), None))
 }
 
 fn adoptar_ventana(window: &Window) {
@@ -111,12 +128,12 @@ fn opciones_del_panel() -> WindowOptions {
 fn abrir_panel(
     ruta: PathBuf,
     eventos: async_channel::Receiver<eventos::Evento>,
-    archivo_guion: Option<PathBuf>,
+    guion_pendiente: Option<GuionPendiente>,
     cx: &mut App,
 ) {
     gpui_kit::init(cx);
     tema::instalar(cx);
-    let en_guion = archivo_guion.is_some();
+    let en_guion = guion_pendiente.is_some();
     let entorno: Rc<dyn Entorno> = if en_guion {
         Rc::new(guion::EntornoGuion)
     } else {
@@ -133,9 +150,10 @@ fn abrir_panel(
     });
     match abierto {
         Ok((ventana_gpui, panel)) => {
-            if let Some(archivo) = archivo_guion {
+            if let Some(GuionPendiente { archivo, temporal }) = guion_pendiente {
                 cx.spawn(async move |cx| {
-                    let parametros = guion::Parametros { archivo, ruta_db: ruta, ventana_gpui, panel };
+                    let parametros =
+                        guion::Parametros { archivo, ruta_db: ruta, temporal, ventana_gpui, panel };
                     guion::correr(parametros, cx).await;
                 })
                 .detach();
@@ -160,10 +178,12 @@ fn argumento_guion() -> Option<PathBuf> {
 
 fn main() -> windows::core::Result<()> {
     let archivo_guion = argumento_guion();
-    let Some(ruta) = ruta_del_historial(archivo_guion.is_some()) else {
+    let Some((ruta, temporal)) = ruta_del_historial(archivo_guion.is_some()) else {
         return Ok(());
     };
-    let _instancia = if archivo_guion.is_some() {
+    let guion_pendiente =
+        archivo_guion.map(|archivo| GuionPendiente { archivo, temporal });
+    let _instancia = if guion_pendiente.is_some() {
         ventana::trabajar_fuera_de_pantalla();
         None
     } else {
@@ -185,6 +205,6 @@ fn main() -> windows::core::Result<()> {
     let eventos = eventos::receptor();
     gpui_kit::application()
         .with_assets(tema::Recursos)
-        .run(move |cx| abrir_panel(ruta, eventos, archivo_guion, cx));
+        .run(move |cx| abrir_panel(ruta, eventos, guion_pendiente, cx));
     Ok(())
 }

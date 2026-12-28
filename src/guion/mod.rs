@@ -23,6 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::eventos::{Evento, MotivoSinGuardar, Tecla, emitir};
 use crate::panel::{Entorno, Panel};
+use crate::temporal::CarpetaTemporal;
 use crate::ventana;
 
 const PW_CLIENTE_COMPLETO: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(3);
@@ -288,12 +289,13 @@ async fn ejecutar_paso(linea: &str, contexto: &mut ContextoGuion, cx: &mut Async
 pub struct Parametros {
     pub archivo: PathBuf,
     pub ruta_db: PathBuf,
+    pub temporal: Option<CarpetaTemporal>,
     pub ventana_gpui: AnyWindowHandle,
     pub panel: Entity<Panel>,
 }
 
 pub async fn correr(parametros: Parametros, cx: &mut AsyncApp) {
-    let Parametros { archivo, ruta_db, ventana_gpui, panel } = parametros;
+    let Parametros { archivo, ruta_db, temporal, ventana_gpui, panel } = parametros;
     // SAFETY: GetForegroundWindow no recibe punteros ni tiene precondiciones.
     let frente_antes = unsafe { GetForegroundWindow().0 as isize };
     let hwnd = ventana_gpui.update(cx, |_, window, _| manija(window)).ok().flatten();
@@ -309,6 +311,8 @@ pub async fn correr(parametros: Parametros, cx: &mut AsyncApp) {
         println!("guion: no se pudo leer {}", archivo.display());
     }
     ventana::ocultar();
+    contexto.panel.update(cx, |panel, _| panel.soltar_historial());
+    drop(temporal);
     // SAFETY: GetForegroundWindow no recibe punteros ni tiene precondiciones.
     let frente_despues = unsafe { GetForegroundWindow().0 as isize };
     println!("guion terminado: foco_intacto={}", frente_antes == frente_despues);

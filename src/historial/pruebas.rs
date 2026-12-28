@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rusqlite::{Connection, params};
@@ -8,19 +7,18 @@ use crate::constantes::{FORMATO_ARCHIVOS, FORMATO_HTML, FORMATO_PNG, FORMATO_TEX
 pub(crate) use crate::guion::sembrar::{html, texto};
 use crate::guion::sembrar::{archivos, hdrop, utf16};
 use crate::portapapeles::Formato;
+use crate::temporal::CarpetaTemporal;
 
 static CONTADOR: AtomicU64 = AtomicU64::new(0);
 
-pub(crate) fn ruta_temporal(nombre: &str) -> PathBuf {
+pub(crate) fn carpeta_temporal(nombre: &str) -> CarpetaTemporal {
     let numero = CONTADOR.fetch_add(1, Ordering::Relaxed);
-    let carpeta = std::env::temp_dir().join(format!(
+    CarpetaTemporal::crear(format!(
         "better-clipboard-test-{}-{}-{numero}",
         std::process::id(),
         nombre
-    ));
-    let _ = std::fs::remove_dir_all(&carpeta);
-    std::fs::create_dir_all(&carpeta).expect("crear carpeta temporal");
-    carpeta.join("historial.db")
+    ))
+    .expect("crear carpeta temporal")
 }
 
 fn png_minimo() -> Vec<u8> {
@@ -56,7 +54,8 @@ fn insertar_v1(conexion: &Connection, usado: i64, resumen: &str, formatos: &[(&s
 
 #[test]
 fn migracion_v1_a_v2_clasifica_y_construye_busqueda() {
-    let ruta = ruta_temporal("mig-v1");
+    let carpeta = carpeta_temporal("mig-v1");
+    let ruta = carpeta.archivo("historial.db");
     {
         let conexion = Connection::open(&ruta).expect("abrir v1");
         conexion
@@ -106,13 +105,12 @@ fn migracion_v1_a_v2_clasifica_y_construye_busqueda() {
     assert!(fichas.iter().all(|ficha| ficha.usado_ms.is_none() && ficha.app.is_none()));
     assert_eq!(historial.listar(Filtro::Todo, "cañeria").expect("buscar").len(), 1);
     assert_eq!(historial.listar(Filtro::Archivos, "b.txt").expect("buscar archivo").len(), 1);
-
-    let _ = std::fs::remove_dir_all(ruta.parent().expect("carpeta"));
 }
 
 #[test]
 fn migracion_v0_con_comprimido_ya_creado_abre_y_migra() {
-    let ruta = ruta_temporal("mig-v0-comprimido");
+    let carpeta = carpeta_temporal("mig-v0-comprimido");
+    let ruta = carpeta.archivo("historial.db");
     {
         let conexion = Connection::open(&ruta).expect("abrir v0");
         conexion
@@ -141,13 +139,12 @@ fn migracion_v0_con_comprimido_ya_creado_abre_y_migra() {
     let fichas = historial.listar(Filtro::Todo, "").expect("listar");
     assert_eq!(fichas.len(), 1);
     assert_eq!(fichas[0].resumen, "Texto viejo");
-
-    let _ = std::fs::remove_dir_all(ruta.parent().expect("carpeta"));
 }
 
 #[test]
 fn busqueda_sin_tildes_palabras_y_fragmento() {
-    let ruta = ruta_temporal("busqueda");
+    let carpeta = carpeta_temporal("busqueda");
+    let ruta = carpeta.archivo("historial.db");
     let mut historial = Historial::abrir(&ruta).expect("abrir");
     let largo = format!("{} presupuesto escondido al final", "texto de relleno ".repeat(20));
     historial.guardar(&[texto("Camión en la esquina")], "Camión en la esquina", Some("WhatsApp")).expect("g1");
@@ -166,8 +163,6 @@ fn busqueda_sin_tildes_palabras_y_fragmento() {
     assert_eq!(rangos.len(), 2);
     assert_eq!(&"Árbol y camión"[rangos[0].clone()], "Árbol");
     assert_eq!(&"Árbol y camión"[rangos[1].clone()], "camión");
-
-    let _ = std::fs::remove_dir_all(ruta.parent().expect("carpeta"));
 }
 
 fn sembrar_masivos(ruta: &std::path::Path, cantidad: i64) {
@@ -188,7 +183,8 @@ fn sembrar_masivos(ruta: &std::path::Path, cantidad: i64) {
 
 #[test]
 fn fijados_orden_fijo_y_excluidos_de_poda() {
-    let ruta = ruta_temporal("poda");
+    let carpeta = carpeta_temporal("poda");
+    let ruta = carpeta.archivo("historial.db");
     let mut historial = Historial::abrir(&ruta).expect("abrir");
     let primero = historial.guardar(&[texto("fijado-uno")], "fijado-uno", None).expect("g1").id;
     let segundo = historial.guardar(&[texto("fijado-dos")], "fijado-dos", None).expect("g2").id;
@@ -205,13 +201,12 @@ fn fijados_orden_fijo_y_excluidos_de_poda() {
     assert_eq!(historial.contar(Filtro::Todo, "").expect("total"), 1002);
     assert_eq!(historial.contar(Filtro::Fijados, "").expect("fijados"), 2);
     assert!(historial.listar(Filtro::Todo, "item-0").expect("podado").is_empty());
-
-    let _ = std::fs::remove_dir_all(ruta.parent().expect("carpeta"));
 }
 
 #[test]
 fn soltar_fijado_viejo_sobrevive_a_la_poda() {
-    let ruta = ruta_temporal("soltar-viejo");
+    let carpeta = carpeta_temporal("soltar-viejo");
+    let ruta = carpeta.archivo("historial.db");
     let mut historial = Historial::abrir(&ruta).expect("abrir");
     let viejo = historial.guardar(&[texto("fijado-viejo")], "fijado-viejo", None).expect("g1").id;
     historial.fijar(viejo, true).expect("fijar");
@@ -225,13 +220,12 @@ fn soltar_fijado_viejo_sobrevive_a_la_poda() {
     historial.guardar(&[texto("copia-siguiente")], "copia-siguiente", None).expect("podar");
     assert_eq!(historial.contar(Filtro::Todo, "").expect("total"), 1000);
     assert_eq!(historial.listar(Filtro::Todo, "fijado-viejo").expect("sigue").len(), 1);
-
-    let _ = std::fs::remove_dir_all(ruta.parent().expect("carpeta"));
 }
 
 #[test]
 fn borrar_deshacer_revivir_y_borrar_historial_respeta_fijados() {
-    let ruta = ruta_temporal("borrado");
+    let carpeta = carpeta_temporal("borrado");
+    let ruta = carpeta.archivo("historial.db");
     let mut historial = Historial::abrir(&ruta).expect("abrir");
     let fijo = historial.guardar(&[texto("alias.fijo")], "alias.fijo", None).expect("g1").id;
     let normal = historial.guardar(&[texto("linea1\r\nlinea2")], "linea1 linea2", None).expect("g2").id;
@@ -261,13 +255,12 @@ fn borrar_deshacer_revivir_y_borrar_historial_respeta_fijados() {
     assert_eq!(historial.borrar_historial().expect("borrar historial"), 2);
     assert_eq!(historial.contar(Filtro::Todo, "").expect("quedan solo fijados"), 1);
     assert_eq!(historial.listar(Filtro::Todo, "").expect("solo fijo")[0].id, fijo);
-
-    let _ = std::fs::remove_dir_all(ruta.parent().expect("carpeta"));
 }
 
 #[test]
 fn lectura_inicial_no_revive_borrados_ni_crea_items_y_purga_vacia_el_wal() {
-    let ruta = ruta_temporal("privacidad-borrado");
+    let carpeta = carpeta_temporal("privacidad-borrado");
+    let ruta = carpeta.archivo("historial.db");
     let mut historial = Historial::abrir(&ruta).expect("abrir");
     let viejo = historial.guardar(&[texto("texto-viejo")], "texto-viejo", None).expect("g1").id;
     let clave = historial.guardar(&[texto("clave-privada")], "clave-privada", None).expect("g2").id;
@@ -284,6 +277,4 @@ fn lectura_inicial_no_revive_borrados_ni_crea_items_y_purga_vacia_el_wal() {
     historial.guardar(&[texto("mas-reciente")], "mas-reciente", None).expect("g3");
     assert!(historial.tocar_si_existe(&[texto("texto-viejo")]).expect("toca existente"));
     assert_eq!(historial.listar(Filtro::Todo, "").expect("orden")[0].id, viejo);
-
-    let _ = std::fs::remove_dir_all(ruta.parent().expect("carpeta"));
 }
