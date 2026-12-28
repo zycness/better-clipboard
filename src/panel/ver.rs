@@ -145,6 +145,7 @@ impl Panel {
             ver.contenido = contenido(vista);
         }
         self.ver = Some(ver);
+        self.sincronizar_cierre(false);
         cx.notify();
     }
 
@@ -170,6 +171,7 @@ impl Panel {
 
     pub(super) fn volver_de_ver(&mut self, cx: &mut Context<Self>) {
         self.cerrar_ver(cx);
+        self.sincronizar_cierre(false);
         cx.notify();
     }
 
