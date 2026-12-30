@@ -8,7 +8,7 @@ El diseño implementado del panel está documentado en [`design/panel.md`](desig
 
 ## Qué hace hoy
 
-- Registra cada copia con todos sus formatos: texto, HTML, RTF, imágenes y archivos, junto con la app de origen y la hora de último uso.
+- Registra cada copia con todos sus formatos: texto, HTML, RTF, imágenes y archivos, junto con la app de origen y la hora de la última copia. El historial va de lo más reciente a lo más viejo y pegar un ítem no lo mueve.
 - Guarda el historial en disco (SQLite), hasta 1000 ítems o 512 MB. Las imágenes se comprimen y generan miniaturas en segundo plano.
 - No guarda lo que los gestores de contraseñas marcan como privado ni copias mayores a 64 MB, y avisa arriba de la lista cuando la última copia no se guardó.
 - `Win+V` abre el panel junto al cursor de texto o del mouse, en tema claro u oscuro según Windows, sin sacar el foco de la app donde estás.
