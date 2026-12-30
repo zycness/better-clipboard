@@ -11,7 +11,7 @@ use crate::portapapeles::Formato;
 use crate::resumen::clasificar;
 
 const NIVEL_DE_COMPRESION: i32 = 3;
-const VERSION_DEL_ESQUEMA: i64 = 2;
+const VERSION_DEL_ESQUEMA: i64 = 3;
 const COLUMNA_DE_DATOS: usize = 1;
 const CABECERA_DE_ARCHIVO_BMP: usize = 14;
 const CABECERA_DIB_MINIMA: u32 = 40;
@@ -59,7 +59,8 @@ const A_VERSION_2: &str = "
         png BLOB NOT NULL
     );
 ";
-const FIJAR_VERSION: &str = "PRAGMA user_version = 2";
+const A_VERSION_3: &str = "ALTER TABLE items ADD COLUMN soltado_ms INTEGER";
+const FIJAR_VERSION: &str = "PRAGMA user_version = 3";
 const TODOS_LOS_IDS: &str = "SELECT id FROM items";
 const COMPLETAR_ITEM: &str = "UPDATE items SET tipo = ?2, busqueda = ?3 WHERE id = ?1";
 const FORMATOS_BUSCABLES: &str = "
@@ -135,9 +136,12 @@ pub(super) fn migrar(conexion: &mut Connection) -> Result<()> {
             transaccion.execute_batch(AGREGAR_COMPRIMIDO)?;
         }
     }
-    if version < VERSION_DEL_ESQUEMA {
+    if version < 2 {
         transaccion.execute_batch(A_VERSION_2)?;
         completar_viejos(&transaccion)?;
+    }
+    if version < VERSION_DEL_ESQUEMA {
+        transaccion.execute_batch(A_VERSION_3)?;
         transaccion.execute_batch(FIJAR_VERSION)?;
     }
     transaccion.commit()

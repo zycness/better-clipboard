@@ -214,11 +214,10 @@ fn soltar_fijado_viejo_sobrevive_a_la_poda() {
 
     historial.fijar(viejo, false).expect("soltar");
     let fichas = historial.listar(Filtro::Todo, "").expect("listar");
-    assert_eq!(fichas[0].id, viejo);
-    assert!(fichas[0].usado_ms.is_some());
+    assert_eq!(fichas.last().map(|ficha| ficha.id), Some(viejo));
 
     historial.guardar(&[texto("copia-siguiente")], "copia-siguiente", None).expect("podar");
-    assert_eq!(historial.contar(Filtro::Todo, "").expect("total"), 1000);
+    assert_eq!(historial.contar(Filtro::Todo, "").expect("total"), 1001);
     assert_eq!(historial.listar(Filtro::Todo, "fijado-viejo").expect("sigue").len(), 1);
 }
 
