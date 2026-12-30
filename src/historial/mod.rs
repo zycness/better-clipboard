@@ -17,7 +17,7 @@ use constantes::{
     COLUMNAS_DE_LA_FICHA, CONTAR_BORRABLES, DESHACER_BORRADO, ESPERA_SI_ESTA_OCUPADA,
     EXISTE_EL_ITEM, FIJAR, FORMATO_DEL_ITEM, FORMATOS_DEL_ITEM, GUARDAR_MINIATURA,
     INSERTAR_FORMATO, INSERTAR_ITEM, MINIATURA, PODAR, PURGAR_BORRADOS, REPETIR, SOLTAR,
-    TIPO_DEL_ITEM, TOCAR, TOCAR_HUELLA, TOPE_DE_BYTES, TOPE_DE_CARACTERES, TOPE_DE_ITEMS,
+    TIPO_DEL_ITEM, TOPE_DE_BYTES, TOPE_DE_CARACTERES, TOPE_DE_ITEMS,
     VACIAR_EL_DIARIO, VISIBLE_EN_RESUMEN,
 };
 use esquema::{
@@ -321,15 +321,6 @@ impl Historial {
         let mut consulta = self.conexion.prepare(FORMATOS_DEL_ITEM)?;
         let formatos = consulta.query_map([id], formato_de)?.collect::<Result<Vec<_>>>()?;
         Ok(Some(Item { formatos }))
-    }
-
-    pub fn tocar(&self, id: i64) -> Result<()> {
-        self.conexion.execute(TOCAR, params![id, ahora_ms()]).map(|_| ())
-    }
-
-    pub fn tocar_si_existe(&self, formatos: &[Formato]) -> Result<bool> {
-        let huella = huella(formatos);
-        Ok(self.conexion.execute(TOCAR_HUELLA, params![huella, ahora_ms()])? > 0)
     }
 
     pub fn guardar_miniatura(&self, id: i64, miniatura: &Miniatura) -> Result<()> {

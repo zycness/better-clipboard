@@ -11,14 +11,6 @@ pub(super) const AJUSTES: &str = "
     PRAGMA foreign_keys = ON;
     PRAGMA secure_delete = ON;
 ";
-pub(super) const TOCAR: &str = "
-    UPDATE items SET usado = (SELECT MAX(usado) + 1 FROM items), usado_ms = ?2 WHERE id = ?1
-";
-pub(super) const TOCAR_HUELLA: &str = "
-    UPDATE items
-    SET usado = (SELECT MAX(usado) + 1 FROM items), usado_ms = ?2
-    WHERE huella = ?1 AND borrado_ms IS NULL
-";
 pub(super) const REPETIR: &str = "
     UPDATE items
     SET usado = (SELECT MAX(usado) + 1 FROM items), usado_ms = ?2, borrado_ms = NULL

@@ -190,7 +190,7 @@ fn fijados_orden_fijo_y_excluidos_de_poda() {
     let segundo = historial.guardar(&[texto("fijado-dos")], "fijado-dos", None).expect("g2").id;
     historial.fijar(primero, true).expect("fijar 1");
     historial.fijar(segundo, true).expect("fijar 2");
-    historial.tocar(segundo).expect("tocar 2");
+    historial.guardar(&[texto("fijado-dos")], "fijado-dos", None).expect("repetir 2");
 
     let fijados = historial.listar(Filtro::Fijados, "").expect("listar fijados");
     assert_eq!(fijados.iter().map(|ficha| ficha.id).collect::<Vec<_>>(), vec![primero, segundo]);
@@ -258,23 +258,16 @@ fn borrar_deshacer_revivir_y_borrar_historial_respeta_fijados() {
 }
 
 #[test]
-fn lectura_inicial_no_revive_borrados_ni_crea_items_y_purga_vacia_el_wal() {
+fn purgar_borrados_vacia_el_wal() {
     let carpeta = carpeta_temporal("privacidad-borrado");
     let ruta = carpeta.archivo("historial.db");
     let mut historial = Historial::abrir(&ruta).expect("abrir");
-    let viejo = historial.guardar(&[texto("texto-viejo")], "texto-viejo", None).expect("g1").id;
+    historial.guardar(&[texto("texto-viejo")], "texto-viejo", None).expect("g1");
     let clave = historial.guardar(&[texto("clave-privada")], "clave-privada", None).expect("g2").id;
 
     historial.borrar(clave).expect("borrar clave");
-    assert!(!historial.tocar_si_existe(&[texto("clave-privada")]).expect("no revive borrado"));
     historial.purgar_borrados().expect("purgar");
     let wal = ruta.with_extension("db-wal");
     assert_eq!(std::fs::metadata(&wal).map_or(0, |meta| meta.len()), 0);
-    assert!(!historial.tocar_si_existe(&[texto("clave-privada")]).expect("no re-inserta purgado"));
-    assert!(!historial.tocar_si_existe(&[texto("nunca-copiado")]).expect("no crea nuevo"));
     assert_eq!(historial.contar(Filtro::Todo, "").expect("solo queda uno"), 1);
-
-    historial.guardar(&[texto("mas-reciente")], "mas-reciente", None).expect("g3");
-    assert!(historial.tocar_si_existe(&[texto("texto-viejo")]).expect("toca existente"));
-    assert_eq!(historial.listar(Filtro::Todo, "").expect("orden")[0].id, viejo);
 }

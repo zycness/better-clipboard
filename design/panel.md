@@ -199,7 +199,7 @@ Los demás textos son los del `.pen`, tal cual.
 
 ### Datos
 
-1. **`usado_ms`**, fecha y hora del último uso, al guardar, al repetir y al pegar. El contador `usado` sigue dando el orden, así un cambio de reloj no lo rompe.
+1. **`usado_ms`**, fecha y hora de la última copia, al guardar y al repetir. Pegar no lo cambia. El contador `usado` sigue dando el orden, así un cambio de reloj no lo rompe.
 2. **`app`**, nombre visible de la app de origen: dueño del portapapeles → proceso → `FileDescription` del ejecutable, o su nombre sin `.exe`. Sin dueño, el proceso de la ventana activa. Se toma al llegar `WM_CLIPBOARDUPDATE`, no 50 ms después.
 3. **`tipo`**, con el mismo orden que `resumir`: hay texto → texto (con formato si además hay HTML o RTF); si no, archivos; si no, imagen. Se completa en los ítems viejos mirando `formatos.nombre`.
 4. **`fijado_ms`**, vacío si no está fijado. Da el orden de Fijados. Los fijados no cuentan para los topes ni se podan.
