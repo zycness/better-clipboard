@@ -11,17 +11,12 @@ pub(super) const AJUSTES: &str = "
     PRAGMA foreign_keys = ON;
     PRAGMA secure_delete = ON;
 ";
-pub(super) const TOCAR: &str = "
-    UPDATE items SET usado = (SELECT MAX(usado) + 1 FROM items), usado_ms = ?2 WHERE id = ?1
-";
-pub(super) const TOCAR_HUELLA: &str = "
-    UPDATE items
-    SET usado = (SELECT MAX(usado) + 1 FROM items), usado_ms = ?2
-    WHERE huella = ?1 AND borrado_ms IS NULL
-";
 pub(super) const REPETIR: &str = "
     UPDATE items
-    SET usado = (SELECT MAX(usado) + 1 FROM items), usado_ms = ?2, borrado_ms = NULL
+    SET usado = (SELECT MAX(usado) + 1 FROM items),
+        usado_ms = ?2,
+        borrado_ms = NULL,
+        soltado_ms = NULL
     WHERE id = ?1
 ";
 pub(super) const CAMBIAR_APP: &str = "UPDATE items SET app = ?2, busqueda = ?3 WHERE id = ?1";
@@ -39,7 +34,7 @@ pub(super) const PODAR: &str = "
                    ROW_NUMBER() OVER por_uso AS puesto,
                    SUM(bytes) OVER por_uso AS acumulado
             FROM items
-            WHERE fijado_ms IS NULL AND borrado_ms IS NULL
+            WHERE fijado_ms IS NULL AND soltado_ms IS NULL AND borrado_ms IS NULL
             WINDOW por_uso AS (ORDER BY usado DESC)
         )
         WHERE puesto > ?1 OR acumulado > ?2
@@ -55,14 +50,13 @@ pub(super) const COLUMNAS_DE_LA_FICHA: &str =
     "SELECT id, tipo, resumen, app, usado_ms, fijado_ms IS NOT NULL";
 pub(super) const FIJAR: &str = "
     UPDATE items
-    SET fijado_ms = MAX(?2, (SELECT COALESCE(MAX(fijado_ms), 0) + 1 FROM items))
+    SET fijado_ms = MAX(?2, (SELECT COALESCE(MAX(fijado_ms), 0) + 1 FROM items)),
+        soltado_ms = NULL
     WHERE id = ?1 AND fijado_ms IS NULL
 ";
 pub(super) const SOLTAR: &str = "
     UPDATE items
-    SET fijado_ms = NULL,
-        usado = (SELECT MAX(usado) + 1 FROM items),
-        usado_ms = ?2
+    SET fijado_ms = NULL, soltado_ms = ?2
     WHERE id = ?1 AND fijado_ms IS NOT NULL
 ";
 pub(super) const BORRAR: &str = "

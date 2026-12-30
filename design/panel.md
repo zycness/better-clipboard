@@ -199,10 +199,10 @@ Los demás textos son los del `.pen`, tal cual.
 
 ### Datos
 
-1. **`usado_ms`**, fecha y hora del último uso, al guardar, al repetir y al pegar. El contador `usado` sigue dando el orden, así un cambio de reloj no lo rompe.
+1. **`usado_ms`**, fecha y hora de la última copia, al guardar y al repetir. Pegar no lo cambia. El contador `usado` sigue dando el orden, así un cambio de reloj no lo rompe.
 2. **`app`**, nombre visible de la app de origen: dueño del portapapeles → proceso → `FileDescription` del ejecutable, o su nombre sin `.exe`. Sin dueño, el proceso de la ventana activa. Se toma al llegar `WM_CLIPBOARDUPDATE`, no 50 ms después.
 3. **`tipo`**, con el mismo orden que `resumir`: hay texto → texto (con formato si además hay HTML o RTF); si no, archivos; si no, imagen. Se completa en los ítems viejos mirando `formatos.nombre`.
-4. **`fijado_ms`**, vacío si no está fijado. Da el orden de Fijados. Los fijados no cuentan para los topes ni se podan.
+4. **`fijado_ms`**, vacío si no está fijado. Da el orden de Fijados. Los fijados no cuentan para los topes ni se podan. Soltar uno no lo mueve: vuelve a su lugar por fecha de copia y `soltado_ms` lo deja fuera de la poda hasta que se copie de nuevo.
 5. **`borrado_ms`**, borrado que se puede deshacer. No aparece en ninguna consulta y se elimina al cerrar el panel y al arrancar. Copiar de nuevo un contenido borrado lo revive: `huella` es única y hoy lo dejaría escondido.
 6. **`busqueda`**, en minúsculas y sin tildes: primeros 10.000 caracteres del texto, nombres de archivo y app. Con varias palabras tienen que estar todas. Resultados por uso, no por parecido. Devuelve el fragmento donde coincide si queda fuera del resumen.
 7. **Miniaturas** de hasta 168 × 96, generadas en segundo plano al guardar y en tabla aparte.

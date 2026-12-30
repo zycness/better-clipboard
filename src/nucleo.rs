@@ -87,23 +87,11 @@ fn asegurar_historial() -> bool {
     HISTORIAL.with_borrow(Option::is_some) || abrir_historial()
 }
 
-fn leer_al_arrancar(ventana: HWND) {
-    if portapapeles::es_propio(ventana) {
-        return;
-    }
-    if let Ok(Lectura::Contenido(formatos)) = portapapeles::leer(ventana)
-        && con_historial(|historial| historial.tocar_si_existe(&formatos)) == Some(true)
-    {
-        emitir(Evento::HistorialCambio);
-    }
-}
-
-fn arrancar_historial(ventana: HWND) {
+fn arrancar_historial() {
     if HISTORIAL.with_borrow(Option::is_some) || !abrir_historial() {
         return;
     }
     APP_DE_ORIGEN.set(None);
-    leer_al_arrancar(ventana);
 }
 
 fn guardar_copia(formatos: &[Formato]) {
@@ -183,7 +171,6 @@ fn pegar_item(ventana: HWND, id: i64, sin_formato: bool) {
         emitir(Evento::FalloAlPegar);
         return;
     }
-    con_historial(|historial| historial.tocar(id));
     emitir(Evento::Pegado);
     LIMITE_DE_SOLTADO.set(Some(Instant::now() + TOPE_DE_SOLTADO));
     // SAFETY: `ventana` es la ventana viva de este hilo y el reloj se identifica por una constante propia.
@@ -225,7 +212,7 @@ unsafe extern "system" fn procesar(
         }
         WM_TIMER if parametro.0 == RELOJ_DE_SOLTADO => mandar_la_tecla(ventana),
         PEGAR_ITEM => pegar_item(ventana, datos.0 as i64, parametro.0 != 0),
-        REINTENTAR_HISTORIAL => arrancar_historial(ventana),
+        REINTENTAR_HISTORIAL => arrancar_historial(),
         // SAFETY: se reenvían sin tocar los mismos argumentos que entregó el sistema.
         _ => return unsafe { DefWindowProcW(ventana, mensaje, parametro, datos) },
     }
@@ -275,7 +262,7 @@ fn correr(ruta: PathBuf) {
         let _ = arranque.set(Arranque { ruta, miniaturas });
     });
     VENTANA.store(ventana.0 as isize, Ordering::Relaxed);
-    arrancar_historial(ventana);
+    arrancar_historial();
     let mut mensaje = MSG::default();
     // SAFETY: `mensaje` es una variable local que vive durante todo el bucle.
     unsafe {
